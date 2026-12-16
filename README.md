@@ -10,7 +10,7 @@ back it up and keep an eye on it from your phone. Self-hosted and open source.
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Version: 1.0.0](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/xii69/Enderite/releases)
 
-[Screenshots](#screenshots) · [Features](#features) · [Install](#install) · [Updating](#updating) · [Documentation](docs/README.md) · [Report a problem](https://github.com/xii69/Enderite/issues)
+[Screenshots](#screenshots) · [Features](#features) · [Install](#install) · [Updating](#updating) · [Documentation](docs/README.md) · [Report a problem](https://github.com/xii69/Enderite/issues) · [Discord support](https://discord.gg/sp4jSSUdQU)
 
 </div>
 
@@ -209,6 +209,11 @@ be recovered. Back up the database too; [Updating](docs/guide/updating.md#back-u
 
 More help: [Troubleshooting](docs/guide/troubleshooting.md), the [FAQ](docs/guide/faq.md) and the full
 [documentation](docs/README.md).
+
+## Support
+
+Ask questions and get help on the [Enderite Discord](https://discord.gg/sp4jSSUdQU). Bugs can also be reported as
+[GitHub issues](https://github.com/xii69/Enderite/issues).
 
 ## Security
 

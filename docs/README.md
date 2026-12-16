@@ -46,3 +46,7 @@ Welcome! Enderite is a web panel for running Minecraft servers on your own machi
 | [Configuration reference](guide/configuration.md) | find files, ports, services and environment variables |
 | [Changing things later](guide/changing-things.md) | change the address, HTTPS, ports, a server, accounts or a setting file, and know what cannot be changed |
 | [Reverse proxy](guide/reverse-proxy.md) | put Enderite behind nginx, Caddy or Traefik |
+
+## Get help
+
+Ask on the [Enderite Discord](https://discord.gg/sp4jSSUdQU), read [Troubleshooting](guide/troubleshooting.md) and the [FAQ](guide/faq.md), or report a bug in [GitHub issues](https://github.com/xii69/Enderite/issues).

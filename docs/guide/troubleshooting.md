@@ -157,5 +157,5 @@ The panel's port (8480 by default in direct mode; 80 and 443 with nginx) and you
 
 ## Still stuck?
 
-Open an [issue](https://github.com/xii69/Enderite/issues) with your OS, the install command you used, what you expected, what happened, and the relevant log lines. **Remove passwords and tokens first.**
+Ask on the [Enderite Discord](https://discord.gg/sp4jSSUdQU), or open an [issue](https://github.com/xii69/Enderite/issues) with your OS, the install command you used, what you expected, what happened, and the relevant log lines. **Remove passwords and tokens first.**
 For a suspected security problem, report privately through the repository's **Security** tab.

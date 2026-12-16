@@ -95,6 +95,8 @@ If you are the only administrator and have neither, reset the account from the p
 
 ## Getting help
 
+**Where can I ask for help?** On the [Enderite Discord](https://discord.gg/sp4jSSUdQU).
+
 **Where do I report a bug?** [GitHub Issues](https://github.com/xii69/Enderite/issues). Include your OS, how you installed, what you expected, what happened and the relevant lines from
 `journalctl -u enderite-api -u enderite-daemon`. Remove passwords and tokens first.
 
