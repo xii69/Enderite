@@ -81,6 +81,12 @@ Fix the node's network and restart the server. Needs daemon protocol 13 or newer
 With the hard disk quota, each server folder is a mounted disk image. If the machine rebooted and the mount failed, the folder looks empty but the data is still in `/var/lib/enderite/quota/`.
 Update the daemon (it re-mounts images at start) and restart it. **Do not delete anything.**
 
+### The machine's disk keeps filling up although servers deleted files
+With the hard disk quota, space freed inside a server's disk image is given back to the machine automatically: about 30 seconds after a delete in the file manager, and for every server disk once an hour. `journalctl -u enderite-quota` shows each time space was given back (lines ending in `trimmed`).
+On a node that was updated from the panel, the quota service keeps running its old version until it is restarted: run `sudo systemctl restart enderite-quota` once (running servers are not affected). If the log says the machine "cannot give freed space inside server disks back", its file system does not support it, and images only shrink when a server is restored from a backup.
+To give space back right now by hand (safe while servers run):
+`for m in /var/lib/enderite/servers/*/; do mountpoint -q "$m" && sudo fstrim -v "$m"; done`
+
 ### There is a `lost+found` folder
 It is an ext4 system folder on quota disks. Recent daemons hide it.
 

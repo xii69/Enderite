@@ -16,7 +16,7 @@ import (
 )
 
 type Request struct {
-	Op string `json:"op"` // ping | mount_all | ensure | retire | restore_ok | restore_fail | destroy
+	Op string `json:"op"` // ping | mount_all | ensure | retire | restore_ok | restore_fail | destroy | trim
 	ID string `json:"id,omitempty"`
 	MB int64  `json:"mb,omitempty"`
 }
@@ -28,9 +28,13 @@ type Response struct {
 }
 
 // Serve answers requests on ln until ctx ends. Only root and allowUID (the daemon's user) may talk to it.
-func Serve(ctx context.Context, ln net.Listener, ops *Ops, allowUID int) error {
+// When trimEvery is above zero it also trims every mounted server disk shortly after start and then at that interval.
+func Serve(ctx context.Context, ln net.Listener, ops *Ops, allowUID int, trimEvery time.Duration) error {
 	var mu sync.Mutex // one filesystem operation at a time
 	go func() { <-ctx.Done(); _ = ln.Close() }()
+	if trimEvery > 0 {
+		go trimLoop(ctx, ops, &mu, trimEvery)
+	}
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -99,8 +103,58 @@ func handle(ctx context.Context, o *Ops, rq Request) error {
 		return o.RestoreDone(ctx, rq.ID, false)
 	case "destroy":
 		return o.Destroy(ctx, rq.ID)
+	case "trim":
+		out, err := o.Trim(ctx, rq.ID)
+		if err == nil && out != "" {
+			log.Printf("quotad: %s", out)
+		}
+		return err
 	}
 	return &Error{CodeBad, "unknown operation"}
+}
+
+// trimDelay is how long after start the first trim waits, so it does not compete with servers booting after a reboot.
+const trimDelay = 5 * time.Minute
+
+// trimLoop runs TrimAll now (after trimDelay) and then every interval.
+func trimLoop(ctx context.Context, o *Ops, mu *sync.Mutex, every time.Duration) {
+	t := time.NewTimer(trimDelay)
+	defer t.Stop()
+	unsupported := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		TrimAll(ctx, o, mu, &unsupported)
+		t.Reset(every)
+	}
+}
+
+// TrimAll trims every mounted server disk, one at a time, holding mu only for one disk so requests from the daemon
+// (start, resize, restore) are never held up for long. A host whose disk cannot punch holes into files is logged once.
+func TrimAll(ctx context.Context, o *Ops, mu *sync.Mutex, unsupported *bool) {
+	for _, id := range o.MountedIDs() {
+		if ctx.Err() != nil {
+			return
+		}
+		mu.Lock()
+		out, err := o.Trim(ctx, id)
+		mu.Unlock()
+		switch {
+		case err != nil && strings.Contains(err.Error(), "not supported"):
+			if !*unsupported {
+				log.Printf("quotad: this machine cannot give freed space inside server disks back (%v); disk images will not shrink", err)
+				*unsupported = true
+			}
+			return
+		case err != nil:
+			log.Printf("quotad: trim %s: %v", id, err)
+		case out != "" && !strings.Contains(out, "(0 bytes)"):
+			log.Printf("quotad: %s", out)
+		}
+	}
 }
 
 func peerAllowed(c net.Conn, allowUID int) bool {
@@ -202,6 +256,11 @@ func (c *Client) RestoreDone(ctx context.Context, id string, ok bool) error {
 		op = "restore_ok"
 	}
 	return c.do(ctx, Request{Op: op, ID: id})
+}
+
+// Trim asks the service to give the free space inside a server's disk back to the host right away (see Ops.Trim).
+func (c *Client) Trim(ctx context.Context, id string) error {
+	return c.do(ctx, Request{Op: "trim", ID: id})
 }
 func (c *Client) Destroy(ctx context.Context, id string) error {
 	return c.do(ctx, Request{Op: "destroy", ID: id})

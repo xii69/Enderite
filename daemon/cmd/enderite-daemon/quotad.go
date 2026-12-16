@@ -24,6 +24,7 @@ func runQuotad(args []string) int {
 	owner := fs.String("owner", "", "uid:gid that owns server files (the container user)")
 	allow := fs.Int("allow-uid", -1, "uid of the daemon allowed to use the socket (root is always allowed)")
 	sockGID := fs.Int("socket-gid", -1, "group that may open the socket")
+	trimEvery := fs.Duration("trim-interval", time.Hour, "how often freed space inside server disks is given back to the host (0 turns it off)")
 	_ = fs.Parse(args)
 	if os.Geteuid() != 0 {
 		fmt.Fprintln(os.Stderr, "quotad must run as root")
@@ -58,7 +59,7 @@ func runQuotad(args []string) int {
 	for _, p := range problems {
 		log.Printf("quotad: WARNING %s", p)
 	}
-	if err := quota.Serve(ctx, ln, ops, *allow); err != nil {
+	if err := quota.Serve(ctx, ln, ops, *allow, *trimEvery); err != nil {
 		log.Printf("quotad: %v", err)
 		return 1
 	}

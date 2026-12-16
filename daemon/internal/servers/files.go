@@ -2,12 +2,14 @@ package servers
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/xii69/enderite/daemon/internal/quota"
 	"io"
+	"log"
 	"os"
 	"path"
 	"sort"
@@ -428,7 +430,43 @@ func (m *Manager) DeleteFile(id, rel string) error {
 		return err
 	}
 	defer root.Close()
-	return wrapFS(removeAll(root, rel, 0))
+	if err := wrapFS(removeAll(root, rel, 0)); err != nil {
+		return err
+	}
+	m.trimSoon(id)
+	return nil
+}
+
+// trimDelay: deletions usually come in bursts (several files or folders in a row), so the trim waits for a quiet moment.
+const trimDelay = 30 * time.Second
+
+// trimSoon asks the quota service, shortly after the last deletion, to give the space the deleted files used inside the
+// server's disk image back to the host disk. Best effort: the quota service also does this for every disk each hour.
+func (m *Manager) trimSoon(id string) {
+	t, ok := m.Quota.(interface {
+		Trim(ctx context.Context, id string) error
+	})
+	if !ok {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.trims == nil {
+		m.trims = map[string]*time.Timer{}
+	}
+	if old := m.trims[id]; old != nil {
+		old.Stop()
+	}
+	m.trims[id] = time.AfterFunc(trimDelay, func() {
+		m.mu.Lock()
+		delete(m.trims, id)
+		m.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		defer cancel()
+		if err := t.Trim(ctx, id); err != nil {
+			log.Printf("trim %s: %v", id, err)
+		}
+	})
 }
 
 func (m *Manager) RenameFile(id, from, to string) error {

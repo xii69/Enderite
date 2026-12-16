@@ -158,7 +158,7 @@ To use another release source, pass `--update-url URL` to the installer (it is r
 
 ## Hard disk quota
 
-`--hard-quota` (the default when the machine supports loop devices and `mkfs.ext4`) installs `enderite-quota.service`, and each server's disk limit is then enforced by its own ext4 image.
+`--hard-quota` (the default when the machine supports loop devices and `mkfs.ext4`) installs `enderite-quota.service`, and each server's disk limit is then enforced by its own ext4 image. The image only uses the space its files need: space freed inside it is given back to the machine's disk automatically (shortly after a delete in the file manager, and once an hour for every server).
 `--no-hard-quota` keeps the soft check: a server is stopped within about 20 seconds when over its limit. Existing installs keep soft limits until you pass `--hard-quota`.
 
 ## Importing existing servers

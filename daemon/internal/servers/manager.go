@@ -42,6 +42,8 @@ type Manager struct {
 	recs map[string]*recorders
 	// ready: per server, the run (container StartedAt) in which the "ready" line was seen (see ready.go).
 	ready map[string]readyMark
+	// trims: per server, a pending "give freed space back" request after files were deleted (see trimSoon).
+	trims map[string]*time.Timer
 
 	// SuperviseEvery and QuotaEvery tune Supervise (defaults 3 s and 20 s); tests shorten them.
 	SuperviseEvery, QuotaEvery time.Duration

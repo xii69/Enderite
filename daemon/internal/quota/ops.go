@@ -450,3 +450,31 @@ func (o *Ops) Destroy(ctx context.Context, id string) error {
 	_ = os.Remove(o.oldImg(id))
 	return nil
 }
+
+// Trim hands the blocks that files inside a server's disk no longer use back to the host disk (fstrim). A disk image
+// starts sparse and only grows: without this, space freed by deleting worlds, logs or old jars stays allocated in the
+// image file forever. Trimming a mounted filesystem is safe while the server runs. It returns fstrim's one-line report.
+func (o *Ops) Trim(ctx context.Context, id string) (string, error) {
+	if err := checkID(id); err != nil {
+		return "", err
+	}
+	dir := o.dir(id)
+	if !Mounted(dir) {
+		return "", nil
+	}
+	out, err := o.run(ctx, "fstrim", "-v", dir)
+	return strings.TrimSpace(string(out)), err
+}
+
+// MountedIDs lists the servers whose disk image is currently mounted.
+func (o *Ops) MountedIDs() []string {
+	imgs, _ := filepath.Glob(filepath.Join(o.Root, "quota", "*.img"))
+	var ids []string
+	for _, img := range imgs {
+		id := strings.TrimSuffix(filepath.Base(img), ".img")
+		if checkID(id) == nil && Mounted(o.dir(id)) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
