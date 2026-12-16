@@ -62,7 +62,7 @@ By hand on the machine, for a node without protocol 23: if `findmnt <dataRoot>/s
 
 ## Good to know
 
-- Disk-limit images (servers with a hard limit) live in `quota/` and are counted once, with the server they belong to. An image only takes the space its files use: when files inside it are deleted, the quota service gives that space back to the machine's disk (about 30 seconds after a delete in the file manager, and for every server disk once an hour, which also covers SFTP, plugins and the server itself). The server can keep running while this happens.
+- Disk-limit images (servers with a hard limit) live in `quota/` and are counted once, with the server they belong to. The quota service keeps that folder closed to listing but lets the daemon look up each image's size, so they are measured (an older quota service hid them, and they showed up as "Not readable by Enderite"; restarting `enderite-quota` once fixes that on a node updated from the panel). An image only takes the space its files use: when files inside it are deleted, the quota service gives that space back to the machine's disk (about 30 seconds after a delete in the file manager, and for every server disk once an hour, which also covers SFTP, plugins and the server itself). The server can keep running while this happens.
 - The numbers of a running server change while you look; the scan is a snapshot.
 - On a node other than the panel's own machine, the panel database line is not shown.
 - Needs a node whose daemon speaks protocol 22 (23 for Delete leftover); the page says when a node must be updated.

@@ -271,7 +271,7 @@ func (o *Ops) Ensure(ctx context.Context, id string, mb int64) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(img), 0o700); err != nil {
+	if err := o.prepareImageDir(); err != nil {
 		return err
 	}
 	st, statErr := os.Stat(img)
@@ -449,6 +449,24 @@ func (o *Ops) Destroy(ctx context.Context, id string) error {
 	_ = os.Remove(o.img(id))
 	_ = os.Remove(o.oldImg(id))
 	return nil
+}
+
+// prepareImageDir creates <root>/quota with mode 0711: the daemon (another user) cannot list it or read the images
+// (each is 0600), but it can look up the size of an image whose name it knows, so the Storage page counts them.
+func (o *Ops) prepareImageDir() error {
+	d := filepath.Join(o.Root, "quota")
+	if err := os.MkdirAll(d, 0o711); err != nil {
+		return err
+	}
+	return os.Chmod(d, 0o711)
+}
+
+// PrepareImageDir fixes the mode of an image folder made by an older version (0700, which hid every image's size).
+func (o *Ops) PrepareImageDir() error {
+	if _, err := os.Stat(filepath.Join(o.Root, "quota")); err != nil {
+		return nil
+	}
+	return o.prepareImageDir()
 }
 
 // Trim hands the blocks that files inside a server's disk no longer use back to the host disk (fstrim). A disk image

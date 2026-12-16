@@ -154,9 +154,18 @@ func (s *Scanner) scanDataRoot(w *Walker) *DataRoot {
 
 	images := map[string]int64{} // server id -> quota image bytes on the real disk
 	qdir := filepath.Join(root, "quota")
-	for _, n := range dirNames(qdir) {
+	names := dirNames(qdir)
+	if names == nil {
+		// The quota service keeps this folder unlistable for the daemon (mode 0711), but an image whose name is known
+		// can still be looked up: every server folder has its image at quota/<id>.img (and quota/<id>.img.old during
+		// a restore).
+		for _, id := range dirNames(filepath.Join(root, "servers")) {
+			names = append(names, id+".img", id+".img.old")
+		}
+	}
+	for _, n := range names {
 		var st syscall.Stat_t
-		if syscall.Lstat(filepath.Join(qdir, n), &st) != nil {
+		if syscall.Lstat(filepath.Join(qdir, n), &st) != nil || st.Mode&syscall.S_IFMT != syscall.S_IFREG {
 			continue
 		}
 		b := st.Blocks * 512
@@ -165,6 +174,10 @@ func (s *Scanner) scanDataRoot(w *Walker) *DataRoot {
 		if id, ok := strings.CutSuffix(n, ".img"); ok {
 			images[id] = b
 		}
+	}
+	if isDir(qdir) {
+		// The machine-wide look cannot open this folder either: tell it what is inside, so it is not counted as unreadable.
+		w.Known(qdir, d.Quota.Bytes, d.Quota.Files)
 	}
 
 	s.setPhase("Servers")
@@ -178,6 +191,10 @@ func (s *Scanner) scanDataRoot(w *Walker) *DataRoot {
 		var st syscall.Stat_t
 		if syscall.Stat(p, &st) == nil && st.Dev != rootStat.Dev {
 			it.Mounted, it.ImageBytes = true, images[id]
+			// lost+found on a disk image is root's own folder (mode 0700) and normally empty: not a part worth flagging
+			if lf, err := os.Lstat(filepath.Join(p, "lost+found")); err == nil && lf.IsDir() && it.Unreadable > 0 {
+				it.Unreadable--
+			}
 		}
 		d.Servers = append(d.Servers, it)
 	}

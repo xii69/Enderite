@@ -53,6 +53,9 @@ func runQuotad(args []string) int {
 	defer cancel()
 	log.Printf("quotad: serving %s for data root %s", *sock, *root)
 	ops := &quota.Ops{Root: *root, UID: uid, GID: gid}
+	if err := ops.PrepareImageDir(); err != nil {
+		log.Printf("quotad: WARNING image folder: %v", err)
+	}
 	// After a reboot no server disk is mounted; bring them all back now, not only when a server is started.
 	n, problems := ops.MountAll(ctx)
 	log.Printf("quotad: mounted %d server disk(s) at start", n)

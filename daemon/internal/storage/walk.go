@@ -32,11 +32,18 @@ type Walker struct {
 	keep     int
 	seen     atomic.Int64
 	hard     map[inoKey]struct{}
+	known    map[string]Node
 }
 
 // NewWalker: maxFiles caps how many directory entries are looked at; keep is how many children each listed folder shows.
 func NewWalker(ctx context.Context, maxFiles int64, keep int) *Walker {
-	return &Walker{ctx: ctx, maxFiles: maxFiles, keep: keep, hard: map[inoKey]struct{}{}}
+	return &Walker{ctx: ctx, maxFiles: maxFiles, keep: keep, hard: map[inoKey]struct{}{}, known: map[string]Node{}}
+}
+
+// Known records the size of a folder this user cannot open but whose contents were measured another way (the disk
+// limit images); a later walk that meets it uses these numbers instead of counting the folder as unreadable.
+func (w *Walker) Known(path string, bytes, files int64) {
+	w.known[filepath.Clean(path)] = Node{Bytes: bytes, Files: files}
 }
 
 // Seen is the number of entries looked at so far (for progress).
@@ -84,6 +91,11 @@ func (w *Walker) measureInto(n *Node, dev uint64, depth, maxDepth int) {
 	}
 	d, err := os.OpenFile(n.Path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_DIRECTORY|syscall.O_NONBLOCK, 0)
 	if err != nil {
+		if k, ok := w.known[filepath.Clean(n.Path)]; ok {
+			n.Bytes += k.Bytes
+			n.Files += k.Files
+			return
+		}
 		n.Unreadable++
 		return
 	}
