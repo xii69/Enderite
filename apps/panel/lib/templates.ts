@@ -1,0 +1,1 @@
+export interface TemplateDto { id: string; name: string; description: string | null; software: string; mcVersion: string | null; memoryMb: number; cpuPercent: number; diskMb: number; javaVersion: number | null; jvmFlags: string[]; properties: Record<string, string> }

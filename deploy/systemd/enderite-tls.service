@@ -1,0 +1,23 @@
+[Unit]
+Description=Enderite front in direct mode (HTTPS with --https, plain HTTP otherwise; passes visitor addresses on)
+After=network-online.target enderite-panel.service
+Wants=enderite-panel.service
+
+[Service]
+User=enderite
+Group=enderite
+EnvironmentFile=/etc/enderite/tls.env
+ExecStart=@NODE@ /opt/enderite/deploy/tls-proxy.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadOnlyPaths=/etc/enderite
+
+[Install]
+WantedBy=multi-user.target

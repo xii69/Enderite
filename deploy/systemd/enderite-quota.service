@@ -1,0 +1,22 @@
+[Unit]
+Description=Enderite disk quota service (hard per-server disk limits)
+Before=enderite-daemon.service
+After=local-fs.target
+
+[Service]
+# Runs as root because mounting needs it. It only answers the unprivileged daemon on a unix socket and only touches
+# images below the data root. No mount-namespace sandboxing here on purpose (PrivateTmp, ProtectSystem, ProtectHome,
+# PrivateMounts, ...): any of them gives the service its own mount namespace, and the mounts it makes would then be
+# invisible to Docker and the daemon on the host.
+ExecStart=/usr/local/bin/enderite-daemon quotad -root @DATA@ -owner @OWNER@ -allow-uid @UID@ -socket-gid @GID@ -socket /run/enderite/quota.sock
+RuntimeDirectory=enderite
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_MKNOD
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,24 @@
+[Unit]
+Description=Enderite panel (Next.js)
+After=network-online.target enderite-api.service
+Wants=enderite-api.service
+
+[Service]
+User=enderite
+Group=enderite
+EnvironmentFile=/etc/enderite/panel.env
+WorkingDirectory=/opt/enderite/apps/panel
+ExecStart=@NODE@ node_modules/next/dist/bin/next start -p 3000 -H 127.0.0.1
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/enderite/apps/panel/.next/cache
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

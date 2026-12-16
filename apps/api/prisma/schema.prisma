@@ -1,0 +1,931 @@
+// Enderite database schema. Every change must ship with a migration (never `db push`).
+
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Identity & access ─────────────────────────
+
+model Admin {
+  id               String   @id @default(uuid())
+  username         String   @unique
+  passwordHash     String
+  /// AES-256-GCM encrypted base32 TOTP secret (null until 2FA is set up)
+  totpSecretEnc    String?
+  totpEnabled      Boolean  @default(false)
+  /// The 30-second step of the last accepted TOTP code, so a code cannot be used twice.
+  totpLastStep     Int?
+  /// sha256 hashes of single-use recovery codes
+  recoveryCodes    String[]
+  failedLogins     Int      @default(0)
+  lockedUntil      DateTime?
+  /// The owner has every permission and cannot be edited by other administrators.
+  isOwner          Boolean  @default(false)
+  /// Granted permissions (see PERMISSIONS in @enderite/shared); ignored for the owner.
+  permissions      String[]
+  /// true: server permissions apply to every server; false: only to servers listed in AdminServerAccess.
+  allServers       Boolean  @default(true)
+  disabled         Boolean  @default(false)
+  /// This administrator's own order of the server list (server ids, first = top). Servers not listed come first, newest first.
+  serverOrder      String[] @default([])
+  /// Servers this administrator pinned to the top of the list
+  favoriteServers  String[] @default([])
+  /// Console commands this administrator keeps at hand (shown in every server's console)
+  quickCommands   String[] @default([])
+  /// Saved arrangements of the server list (see ServerView in the shared package)
+  serverViews      Json     @default("[]")
+  /// Notifications older than this count as read (set by "mark all read"; existing administrators start at the migration time).
+  notificationsSeenAt DateTime @default(now())
+  /// Interface language and theme this administrator chose (null: the panel's default applies). See @enderite/shared appearance.
+  language         String?
+  theme            String?
+  /// The section of a server's page that opens first (null: Overview).
+  defaultTab       String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  notificationStates NotificationState[]
+  pushSubscriptions  PushSubscription[]
+  serverAccess AdminServerAccess[]
+  sessions   Session[]
+  apiTokens  ApiToken[]
+  auditLogs  AuditLog[]
+}
+
+model Session {
+  id          String   @id @default(uuid())
+  adminId     String
+  /// sha256 of the opaque session token (the raw token only lives in the cookie)
+  tokenHash   String   @unique
+  /// per-session CSRF secret (double-submit token is derived from it)
+  csrfSecret  String
+  ip          String?
+  userAgent   String?
+  createdAt   DateTime @default(now())
+  lastUsedAt  DateTime @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  /// true once the TOTP step has been completed (or if the admin has no 2FA)
+  mfaVerified Boolean  @default(false)
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+  @@index([expiresAt])
+}
+
+model ApiToken {
+  id         String    @id @default(uuid())
+  adminId    String
+  name       String
+  /// first 8 chars of the token, shown in the UI for identification
+  prefix     String
+  tokenHash  String    @unique
+  scopes     String[]
+  lastUsedAt DateTime?
+  expiresAt  DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  adminId    String?
+  action     String
+  targetType String?
+  targetId   String?
+  ip         String?
+  userAgent  String?
+  metadata   Json?
+  success    Boolean  @default(true)
+  createdAt  DateTime @default(now())
+
+  admin Admin? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([action])
+  @@index([targetType, targetId])
+}
+
+// ───────────────────────── Nodes ─────────────────────────
+
+enum NodeStatus {
+  UNKNOWN
+  ONLINE
+  OFFLINE
+}
+
+model Node {
+  id            String     @id @default(uuid())
+  name          String     @unique
+  fqdn          String
+  port          Int        @default(8443)
+  scheme        String     @default("https")
+  isLocal       Boolean    @default(false)
+  /// SHA-256 fingerprint (hex) of the daemon's TLS certificate, pinned by the API. Null for plain-http loopback nodes.
+  tlsFingerprint String?
+  /// Shared HMAC secret, AES-256-GCM encrypted with the master key
+  secretEnc     String
+  status        NodeStatus @default(UNKNOWN)
+  lastSeenAt    DateTime?
+  daemonVersion String?
+  /// The protocol the daemon reported last (it decides which container features can be used)
+  daemonProtocol Int?
+  /// How many bytes of memory/disk the panel may allocate on this node (overallocation is explicit)
+  memoryLimitMb Int?
+  diskLimitMb   Int?
+  /// Public/LAN address used when building connection strings
+  publicAddress String?
+  /// Optional host-wide default bind IP used by the port manager
+  defaultBindIp String     @default("0.0.0.0")
+  portRangeStart Int       @default(25565)
+  portRangeEnd   Int       @default(25665)
+  /// Cordoned nodes keep running what they have but receive no new servers (maintenance, draining)
+  cordoned      Boolean    @default(false)
+  /// Upper bound on the number of servers placed on this node (null = unlimited)
+  maxServers    Int?
+  /// Consecutive failed health polls; a node is only shown OFFLINE after two (no flapping on a single lost packet)
+  consecutiveFailures Int  @default(0)
+  /// New secret generated by a rotation that the daemon may or may not have accepted yet (AES-256-GCM)
+  pendingSecretEnc String?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  servers  Server[]
+  javaRuntimes JavaRuntime[]
+  dbInstances  DbInstance[]
+  networks DockerNetwork[]
+  ports    PortAllocation[]
+  backupDestinations BackupDestination[]
+  metrics  NodeMetricSample[]
+}
+
+model NodeMetricSample {
+  id        BigInt   @id @default(autoincrement())
+  nodeId    String
+  at        DateTime @default(now())
+  cpuPercent Float
+  memUsedBytes BigInt
+  memTotalBytes BigInt
+  diskUsedBytes BigInt
+  diskTotalBytes BigInt
+  netRxBytes BigInt
+  netTxBytes BigInt
+
+  node Node @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+
+  @@index([nodeId, at])
+}
+
+// ───────────────────────── Servers ─────────────────────────
+
+enum SoftwareType {
+  VANILLA
+  SPIGOT
+  PAPER
+  FOLIA
+  PURPUR
+  LEAF
+  VELOCITY
+  FABRIC
+  FORGE
+  NEOFORGE
+  /// Any Java program that is not a Minecraft server (a license server, a bot, a web service)
+  APP
+}
+
+enum PowerState {
+  OFFLINE
+  STARTING
+  RUNNING
+  STOPPING
+  CRASHED
+  INSTALLING
+  ERROR
+}
+
+enum CrashPolicy {
+  NEVER
+  ONCE
+  RETRY_N
+  CONTINUOUS
+}
+
+/// Per-server resource sample taken from the container (every ~30 s while it runs), pruned after 7 days.
+model ServerMetricSample {
+  id            BigInt   @id @default(autoincrement())
+  serverId      String
+  at            DateTime @default(now())
+  cpuPercent    Float
+  memoryBytes   BigInt
+  memoryLimitBytes BigInt
+  netRxBytes    BigInt
+  netTxBytes    BigInt
+  diskUsedBytes BigInt
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, at])
+}
+
+model Server {
+  id             String       @id @default(uuid())
+  nodeId         String
+  name           String
+  description    String?
+  software       SoftwareType
+  mcVersion      String
+  buildId        String?
+  javaVersion    Int
+  /// Container-facing resource limits
+  memoryMb       Int
+  /// 100 = one full core
+  cpuPercent     Int
+  diskMb         Int
+  swapMb         Int          @default(0)
+  /// How the Java heap is chosen: AUTO (from the memory budget), PERCENT of the limit or FIXED MiB (heapValue)
+  heapMode       String       @default("AUTO")
+  heapValue      Int?
+  /// NONE | RECOMMENDED (Aikar's flags, or Velocity's for proxies)
+  flagPreset     String       @default("NONE")
+  /// Extra environment variables of the server process (validated: no code-injection variables)
+  tags           String[] @default([])
+  envVars        Json         @default("{}")
+  jvmFlags       String[]     @default([])
+  state          PowerState   @default(OFFLINE)
+  eulaAccepted   Boolean      @default(false)
+  /// path relative to the node's data root
+  dataPath       String
+  /// Docker image the server runs in (derived from javaVersion + the configured template)
+  javaImage      String       @default("eclipse-temurin:21-jre")
+  jarFileName    String       @default("server.jar")
+  /// Console line (regular expression) that means "the server is up"; null = the usual `Done (…)!` line
+  readyPattern   String?
+  /// Arguments after the jar (options of the Minecraft server itself, never JVM flags)
+  programArgs    String[]     @default([])
+  /// A managed Java runtime on the node; when set it replaces the stock image's java
+  javaRuntimeId  String?
+  eulaAcceptedAt DateTime?
+  /// What the administrator last asked for. The reconciler uses it to tell a crash from a requested stop.
+  desiredRunning Boolean      @default(false)
+  lastError      String?
+  crashPolicy    CrashPolicy  @default(RETRY_N)
+  crashMaxRetries Int         @default(3)
+  crashBackoffBaseSec Int     @default(10)
+  crashBackoffMaxSec  Int     @default(600)
+  /// keep at most this many unlocked backups (0 = unlimited)
+  backupRetainCount Int       @default(10)
+  /// delete unlocked backups older than this many days (0 = never)
+  backupRetainDays Int        @default(0)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  node          Node            @relation(fields: [nodeId], references: [id], onDelete: Restrict)
+  javaRuntime   JavaRuntime?    @relation(fields: [javaRuntimeId], references: [id], onDelete: Restrict)
+  installations Installation[]
+  fileVersions  FileVersion[]
+  sftp          ServerSftp?
+  configuration ServerConfiguration?
+  container     DockerContainer?
+  networks      ServerNetwork[]
+  ports         PortAllocation[]
+  plugins       InstalledPlugin[]
+  backups       Backup[]
+  tasks         ScheduledTask[]
+  crashes       Crash[]
+  adminAccess   AdminServerAccess[]
+  metrics       ServerMetricSample[]
+  templateId    String?
+  template      Template?       @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  @@index([nodeId])
+  @@index([state])
+}
+
+model ServerConfiguration {
+  serverId        String @id
+  /// server.properties key/values
+  properties      Json   @default("{}")
+  startupCommand  String?
+  envVars         Json   @default("{}")
+  stopCommand     String @default("stop")
+  updatedAt       DateTime @updatedAt
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+enum InstallStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model Installation {
+  id          String        @id @default(uuid())
+  serverId    String
+  software    SoftwareType
+  mcVersion   String
+  buildId     String?
+  status      InstallStatus @default(PENDING)
+  /// "download" | "upload" | "update"
+  /** The file the server starts from once this install succeeds (a JAR, or Forge/NeoForge's argument file); null keeps the current one. */
+  launchFile  String?
+  kind        String        @default("download")
+  sourceUrl   String?
+  sha256      String?
+  /// true only if the checksum was confirmed against the upstream publisher
+  verified    Boolean       @default(false)
+  log         String        @default("")
+  progress    Int           @default(0)
+  /// id of the job on the daemon (poll target while RUNNING)
+  daemonJobId String?
+  error       String?
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime      @default(now())
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId])
+}
+
+model DockerContainer {
+  id            String   @id @default(uuid())
+  serverId      String   @unique
+  dockerId      String?
+  name          String   @unique
+  image         String
+  createdAt     DateTime @default(now())
+  lastStartedAt DateTime?
+  lastExitCode  Int?
+  /// Whether the container runs on an image with fontconfig/fonts; null = not asked (old daemon or not requested)
+  fontsOk       Boolean?
+  fontsNote     String?
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}
+
+// ───────────────────────── Networking ─────────────────────────
+
+enum NetworkKind {
+  /// Shared by any servers explicitly connected
+  SHARED
+  /// Intended for a closed group of servers
+  ISOLATED
+}
+
+model DockerNetwork {
+  id          String      @id @default(uuid())
+  nodeId      String
+  name        String
+  dockerId    String?
+  kind        NetworkKind @default(SHARED)
+  subnet      String?
+  internal    Boolean     @default(false)
+  description String?
+  createdAt   DateTime    @default(now())
+
+  node    Node            @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  members ServerNetwork[]
+  dbInstances DbInstance[]
+
+  @@unique([nodeId, name])
+}
+
+model ServerNetwork {
+  serverId  String
+  networkId String
+  /// Extra DNS aliases inside this network (the container name is always an alias)
+  aliases   String[] @default([])
+  createdAt DateTime @default(now())
+
+  server  Server        @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  network DockerNetwork @relation(fields: [networkId], references: [id], onDelete: Cascade)
+
+  @@id([serverId, networkId])
+}
+
+enum ExposureScope {
+  INTERNAL
+  SHARED_NETWORK
+  HOST_LOCAL
+  LAN
+  PUBLIC
+}
+
+enum PortProtocol {
+  TCP
+  UDP
+}
+
+model PortAllocation {
+  id            String        @id @default(uuid())
+  nodeId        String
+  serverId      String?
+  label         String?
+  protocol      PortProtocol  @default(TCP)
+  containerPort Int
+  /// null when scope is INTERNAL or SHARED_NETWORK (nothing is published on the host)
+  hostPort      Int?
+  bindIp        String?
+  scope         ExposureScope @default(INTERNAL)
+  isPrimary     Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+
+  node   Node    @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  server Server? @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  /// A host (ip, port, protocol) can only be published once per node. Partial uniqueness for NULL hostPort is
+  /// inherently allowed by PostgreSQL semantics. 0.0.0.0 conflicts with specific IPs are checked in the service layer.
+  @@unique([nodeId, bindIp, hostPort, protocol])
+  @@index([serverId])
+}
+
+// ───────────────────────── Plugins ─────────────────────────
+
+/// What the alert system noticed, kept for the bell in the panel (pruned after 14 days). Independent of any delivery channel.
+model Notification {
+  id        String   @id @default(uuid())
+  event     String
+  title     String
+  text      String
+  serverId  String?
+  nodeId    String?
+  createdAt DateTime @default(now())
+
+  states NotificationState[]
+
+  @@index([createdAt])
+}
+
+/// What one administrator did with one notification: read it or deleted it (hidden for them only).
+model NotificationState {
+  adminId        String
+  notificationId String
+  readAt         DateTime?
+  deletedAt      DateTime?
+
+  admin        Admin        @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  notification Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@id([adminId, notificationId])
+  @@index([notificationId])
+}
+
+/// A browser or phone that asked to be pushed new notifications (Web Push).
+model PushSubscription {
+  id         String    @id @default(uuid())
+  adminId    String
+  endpoint   String    @unique
+  p256dh     String
+  auth       String
+  userAgent  String?
+  createdAt  DateTime  @default(now())
+  lastSentAt DateTime?
+  /// Consecutive failed deliveries; the subscription is dropped when the push service says it is gone
+  failures   Int       @default(0)
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
+}
+
+/// A saved set of plugins/mods (what to install, not the jars): applied to other servers of a compatible kind.
+model PluginProfile {
+  id        String       @id @default(uuid())
+  name      String       @unique
+  software  SoftwareType
+  /// [{ source, externalId, name }]
+  items     Json
+  createdAt DateTime     @default(now())
+}
+
+model InstalledPlugin {
+  id           String   @id @default(uuid())
+  serverId     String
+  /// "modrinth" | "hangar" | "spigot" | "manual"
+  source       String
+  externalId   String?
+  slug         String?
+  name         String
+  versionId    String?
+  versionName  String?
+  fileName     String
+  sha256       String?
+  /// true only when the jar matched a checksum published by the repository
+  verified     Boolean  @default(false)
+  /// Game versions the repository reports as compatible (empty if the repo does not say)
+  gameVersions String[] @default([])
+  loaders      String[] @default([])
+  /// true when installed automatically because another plugin requires it
+  isDependency Boolean  @default(false)
+  installedAt  DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@unique([serverId, fileName])
+}
+
+// ───────────────────────── Backups ─────────────────────────
+
+enum BackupStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  RESTORING
+}
+
+model BackupDestination {
+  id          String  @id @default(uuid())
+  nodeId      String?
+  name        String
+  /// "local" | "s3"
+  type        String
+  /// local: { path }, s3: { endpoint, region, bucket, prefix, forcePathStyle }
+  config      Json
+  /// AES-256-GCM encrypted JSON credentials for S3
+  credentialsEnc String?
+  isDefault   Boolean @default(false)
+  createdAt   DateTime @default(now())
+
+  node    Node?    @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  backups Backup[]
+}
+
+model Backup {
+  id            String       @id @default(uuid())
+  serverId      String
+  destinationId String?
+  name          String
+  status        BackupStatus @default(PENDING)
+  /// "manual" | "scheduled" | "pre-update"
+  trigger       String       @default("manual")
+  sizeBytes     BigInt?
+  sha256        String?
+  compression   String       @default("gzip")
+  include       String[]     @default([])
+  exclude       String[]     @default([])
+  locked        Boolean      @default(false)
+  verifiedAt    DateTime?
+  error         String?
+  /// S3 object key when the archive was uploaded to a destination
+  remoteKey     String?
+  /// whether the archive file is (still) stored on the node
+  localPresent  Boolean      @default(true)
+  /// daemon job being followed (create or restore)
+  daemonJobId   String?
+  progress      Int          @default(0)
+  /// world saving was switched off for the backup and must be switched on again
+  saveOff       Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  finishedAt    DateTime?
+
+  server      Server             @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  destination BackupDestination? @relation(fields: [destinationId], references: [id], onDelete: SetNull)
+
+  @@index([serverId, createdAt])
+}
+
+// ───────────────────────── Templates ─────────────────────────
+
+model Template {
+  id          String       @id @default(uuid())
+  name        String
+  description String?
+  /// built-in templates ship with the panel and are read-only
+  builtIn     Boolean      @default(false)
+  software    SoftwareType
+  mcVersion   String?
+  memoryMb    Int
+  cpuPercent  Int
+  diskMb      Int
+  javaVersion Int?
+  jvmFlags    String[]     @default([])
+  properties  Json         @default("{}")
+  plugins     Json         @default("[]")
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  servers Server[]
+}
+
+// ───────────────────────── Scheduling & crashes ─────────────────────────
+
+enum TaskAction {
+  COMMAND
+  POWER
+  BACKUP
+  UPDATE
+  MAINTENANCE
+}
+
+model ScheduledTask {
+  id         String     @id @default(uuid())
+  serverId   String
+  name       String
+  action     TaskAction
+  /// action-specific payload (command text, power action, backup options...)
+  payload    Json       @default("{}")
+  /// 5-field cron expression evaluated in `timezone`
+  cron       String
+  timezone   String     @default("UTC")
+  enabled    Boolean    @default(true)
+  lastRunAt  DateTime?
+  lastStatus String?
+  lastError  String?
+  nextRunAt  DateTime?
+  createdAt  DateTime   @default(now())
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextRunAt])
+}
+
+model Crash {
+  id            String   @id @default(uuid())
+  serverId      String
+  exitCode      Int?
+  oomKilled     Boolean  @default(false)
+  logTail       String   @default("")
+  /// For an out-of-memory kill: the limit and heap in force, the last memory sample before the kill and what it points to
+  memory        Json?
+  attempt       Int      @default(0)
+  restarted     Boolean  @default(false)
+  nextRetryAt   DateTime?
+  createdAt     DateTime @default(now())
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, createdAt])
+}
+
+// ───────────────────────── Updates & settings ─────────────────────────
+
+model UpdateRecord {
+  id          String   @id @default(uuid())
+  /// "panel" | "daemon"
+  component   String
+  fromVersion String
+  toVersion   String
+  /// RUNNING | SUCCEEDED | FAILED | ROLLED_BACK
+  status      String
+  log         String   @default("")
+  backupRef   String?
+  startedAt   DateTime @default(now())
+  finishedAt  DateTime?
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  /// if true, `value` holds an AES-256-GCM encrypted string and must never be returned by the API
+  secret    Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+/// One-time token for enrolling a remote daemon (hash only; the token is shown once)
+model NodeEnrollment {
+  id        String    @id @default(uuid())
+  name      String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  nodeId    String?
+  createdAt DateTime  @default(now())
+}
+
+model AdminServerAccess {
+  adminId  String
+  serverId String
+  admin    Admin  @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@id([adminId, serverId])
+  @@index([serverId])
+}
+
+enum AlertKind {
+  WEBHOOK
+  DISCORD
+  TELEGRAM
+  EMAIL
+}
+
+model AlertChannel {
+  id         String    @id @default(uuid())
+  name       String    @unique
+  kind       AlertKind
+  /// AES-GCM encrypted JSON (URLs, bot tokens, SMTP credentials); never returned by the API
+  configEnc  String
+  enabled    Boolean   @default(true)
+  /// subscribed event types (see ALERT_EVENTS in @enderite/shared)
+  events     String[]
+  lastSentAt DateTime?
+  lastError  String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+enum JavaRuntimeStatus {
+  INSTALLING
+  READY
+  FAILED
+}
+
+/// A JDK downloaded onto a node (Amazon Corretto, Eclipse Temurin, or a custom URL) that servers can run on.
+model JavaRuntime {
+  id          String            @id @default(uuid())
+  nodeId      String
+  /// CORRETTO | TEMURIN | CUSTOM
+  vendor      String
+  name        String
+  /// 0 until the runtime has been probed (custom downloads)
+  major       Int               @default(0)
+  version     String?
+  versionText String?
+  sourceUrl   String?
+  sha256      String?
+  sizeBytes   BigInt?
+  status      JavaRuntimeStatus @default(INSTALLING)
+  progress    Int               @default(0)
+  error       String?
+  daemonJobId String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  node    Node     @relation(fields: [nodeId], references: [id], onDelete: Cascade)
+  servers Server[]
+
+  @@index([nodeId])
+}
+
+enum DbKind {
+  MARIADB
+  REDIS
+}
+enum DbHosting {
+  MANAGED
+  EXTERNAL
+}
+enum DbStatus {
+  CREATING
+  READY
+  FAILED
+}
+enum DbTaskKind {
+  IMPORT_LIVE
+  IMPORT_FILE
+  BACKUP
+  RESTORE
+}
+enum DbTaskStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// A MariaDB or Redis instance: a container Enderite runs on a node (MANAGED) or a server somebody else runs (EXTERNAL).
+model DbInstance {
+  id               String    @id @default(uuid())
+  kind             DbKind
+  hosting          DbHosting
+  name             String
+  nodeId           String?
+  networkId        String?
+  image            String?
+  /// External: address of the server. Managed: unused (the panel talks to 127.0.0.1:port on the node).
+  host             String?
+  /// External: the server's port. Managed: the loopback port the container is published on.
+  port             Int?
+  /// DNS name other containers use on the shared Docker network
+  alias            String?
+  adminUser        String    @default("root")
+  adminPasswordEnc String
+  memoryMb         Int?
+  cpuPercent       Int?
+  /// MariaDB managed: --max-connections (NULL: MariaDB's own default of 151, what instances made before this setting run with)
+  maxConnections   Int?
+  maxMemoryPolicy  String?
+  appendOnly       Boolean   @default(true)
+  desiredRunning   Boolean   @default(false)
+  status           DbStatus  @default(CREATING)
+  daemonJobId      String?
+  lastError        String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  node      Node?          @relation(fields: [nodeId], references: [id], onDelete: Restrict)
+  network   DockerNetwork? @relation(fields: [networkId], references: [id], onDelete: SetNull)
+  accounts  DbAccount[]
+  tasks     DbTask[]
+  backups   DbBackup[]
+  schedules DbSchedule[]
+
+  @@unique([kind, name])
+}
+
+/// A database user that Enderite created, so its password can be shown again to the administrator.
+model DbAccount {
+  id           String     @id @default(uuid())
+  instanceId   String
+  username     String
+  passwordEnc  String
+  createdAt    DateTime   @default(now())
+  instance     DbInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@unique([instanceId, username])
+}
+
+/// Long-running work on an instance: copying a database in, importing a dump file, backing up, restoring.
+model DbTask {
+  id         String       @id @default(uuid())
+  instanceId String
+  kind       DbTaskKind
+  title      String
+  status     DbTaskStatus @default(RUNNING)
+  progress   Int          @default(0)
+  log        String[]     @default([])
+  error      String?
+  adminId    String?
+  startedAt  DateTime     @default(now())
+  finishedAt DateTime?
+  instance   DbInstance   @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, startedAt])
+}
+
+model DbBackup {
+  id           String     @id @default(uuid())
+  instanceId   String
+  databaseName String
+  fileName     String
+  sizeBytes    BigInt
+  sha256       String
+  locked       Boolean    @default(false)
+  source       String     @default("manual")
+  createdAt    DateTime   @default(now())
+  instance     DbInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([instanceId, createdAt])
+}
+
+model DbSchedule {
+  id          String     @id @default(uuid())
+  instanceId  String
+  /// Empty = every user database
+  databases   String[]   @default([])
+  cron        String
+  timezone    String     @default("UTC")
+  retainCount Int        @default(7)
+  enabled     Boolean    @default(true)
+  lastRunAt   DateTime?
+  nextRunAt   DateTime?
+  createdAt   DateTime   @default(now())
+  instance    DbInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@index([enabled, nextRunAt])
+}
+
+/// An earlier version of a text file edited in the panel: kept so a change can be taken back.
+model FileVersion {
+  id        String   @id @default(uuid())
+  serverId  String
+  path      String
+  content   String
+  size      Int
+  adminName String?
+  createdAt DateTime @default(now())
+  server    Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId, path, createdAt])
+}
+
+/// The built-in SFTP account of a server. Only a salted PBKDF2-HMAC-SHA256 verifier is kept (the password is shown once
+/// when it is made); the node gets a copy so SFTP works while the panel is down.
+model ServerSftp {
+  serverId      String   @id
+  /// Unique over all servers: the daemon indexes accounts by it
+  username      String   @unique
+  /// Off = the node has no copy of the account (the verifier is kept so turning it on again does not need a new password)
+  enabled       Boolean  @default(true)
+  readOnly      Boolean  @default(false)
+  iterations    Int
+  salt          String
+  hash          String
+  passwordSetAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  server        Server   @relation(fields: [serverId], references: [id], onDelete: Cascade)
+}

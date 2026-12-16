@@ -1,0 +1,21 @@
+[Unit]
+Description=Enderite private Redis (rate limiting)
+After=network.target
+
+[Service]
+User=enderite
+Group=enderite
+ExecStart=@REDIS_BIN@ /etc/enderite/redis.conf
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/enderite/redis
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

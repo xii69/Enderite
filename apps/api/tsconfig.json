@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "module": "commonjs", "moduleResolution": "node10", "ignoreDeprecations": "6.0", "outDir": "dist", "rootDir": "src",
+    "strict": true, "noImplicitOverride": true, "noUncheckedIndexedAccess": true, "strictPropertyInitialization": false,
+    "experimentalDecorators": true, "emitDecoratorMetadata": true, "esModuleInterop": true,
+    "types": ["node"], "skipLibCheck": true, "sourceMap": true, "declaration": false, "incremental": false, "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src"]
+}

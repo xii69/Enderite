@@ -1,0 +1,27 @@
+[Unit]
+Description=Enderite daemon
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+# With hard disk quotas the quota service must be up first (a missing unit is simply ignored)
+Wants=enderite-quota.service
+After=enderite-quota.service
+
+[Service]
+User=enderite
+Group=enderite
+# Access to the Docker socket is root-equivalent on this host; the daemon only exposes the audited, HMAC-signed API.
+SupplementaryGroups=docker
+ExecStart=/usr/local/bin/enderite-daemon -config /etc/enderite/daemon.json
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/enderite
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

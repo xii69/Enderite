@@ -1,0 +1,68 @@
+# Administrators and security
+
+## Accounts and permissions
+There are no fixed roles. The first administrator is the **owner** with every right. For everyone else you tick exactly the permissions they get,
+on **all servers** or only on servers you choose (**Admins** in the sidebar).
+
+| Permission | Allows |
+|---|---|
+| `servers.view` | See servers (all, or only those granted) |
+| `servers.create` / `servers.delete` | Create (also templates, software catalogue) / delete servers |
+| `servers.power` | Start, stop, restart, kill |
+| `servers.console` | Read the console and send commands |
+| `servers.files` | Browse, edit, upload, zip, delete files |
+| `servers.import` | Import existing server files from the node's import folder (off by default; archive imports also need `servers.files`) |
+| `servers.shell` | Run shell commands in the folder of a Java app (off by default). Equivalent to full control of that app's files, with network access from a sandbox |
+| `servers.settings` | Settings, version, ports, networks |
+| `servers.plugins` | Plugins, mods, modpacks |
+| `servers.backups` / `servers.transfer` / `servers.schedules` | Backups / move between nodes / scheduled tasks |
+| `nodes.view` / `nodes.manage` | See nodes / add, edit, cordon, remove, enrol |
+| `networks.manage`, `templates.manage`, `backups.destinations`, `alerts.manage` | The matching pages |
+| `databases.manage` / `databases.query`, `redis.manage` / `redis.query` | Manage / read and change data |
+| `java.manage` | Install and remove Java runtimes |
+| `updates.manage`, `audit.view`, `admins.manage` | Updates, audit log, administrators |
+
+Rules that protect you: you cannot grant what you do not hold, cannot edit yourself or the owner, and cannot remove the last owner.
+Disabling an account signs it out at once. The panel hides what you cannot use, but it is the server that enforces it.
+
+## Protect your account
+- Turn on **2FA** in Settings and store the recovery codes.
+- Sessions (Settings) can be listed and revoked. Changing your password signs out your other sessions.
+- **API tokens** (Settings) are shown once, can be revoked, and cannot create other tokens. The API description is at `/api/docs`; only signed-in administrators can open it.
+- Repeated wrong passwords lock an account for a while.
+
+## Sessions and sign-in history
+**Settings → Active sessions** lists every browser signed in to your account, with its address and when it was last used; **Sign out all other browsers** ends all but this one. **Sign-in history** shows the last 50 attempts on your account, including wrong passwords and wrong 2FA codes. If you see an attempt you do not recognise, change your password.
+
+## Who can reach the panel
+Owner only: **Settings → Who can reach the panel**. By default every address can reach the panel's API (and must still sign in). You can instead allow only some:
+
+- **Addresses and ranges**: one per line, IPv4 or IPv6, a single address (`203.0.113.7`) or a range (`203.0.113.0/24`, `2001:db8::/32`).
+- **Countries**: two-letter codes. Enderite downloads each country's address ranges from ipdeny.com when you save, and keeps them until you tick "Download the country ranges again". Country ranges are approximate: VPN and mobile users, and ranges that moved recently, can be misjudged. If a country's IPv6 list cannot be fetched, the page says so.
+
+The machine that runs the panel is always allowed. Enderite **refuses to save** a policy that would block the address you are using, and **Try an address** tells you what the saved policy does with any address. A refused visitor gets "Access from this address is not allowed" before anything else, including the sign-in page's API calls; the first refusal from each address in ten minutes is written to the audit log.
+
+This only works if Enderite sees visitors' real addresses. Behind a reverse proxy on the same machine that forwards `X-Forwarded-For` (the installer's proxy does) it does; if the page says it sees you as the machine itself while you are on the internet, the proxy is not forwarding it and a restriction would protect nothing. It protects the API (and API tokens), not the panel's static pages.
+
+If you lock yourself out later (your address changed), see [Troubleshooting](troubleshooting.md#i-locked-myself-out-with-the-access-policy).
+
+## Health
+**Health** in the sidebar checks, when you open it: nodes that are offline or run an older daemon, disks that are 85 % or 95 % full (nodes and the panel machine), servers whose latest backup failed and schedules whose last run failed, and TLS certificates that expire within 30 days (the panel's own, when its address is https, and every https node).
+
+## Keyboard shortcuts
+Press **?** anywhere (outside a text field) for the list. **g** then **h**, **s**, **n**, **a** or **p** jumps to the dashboard, servers, nodes, audit log or health page. **Ctrl/⌘ K** searches.
+
+## Audit log
+**Audit** lists who did what and when, with filters, search and CSV export. Commands typed in the console, file changes and SQL statements are recorded.
+
+## The honest security picture
+- Browser to panel: httpOnly SameSite=Strict cookies, CSRF token plus Origin check, rate limits, argon2id.
+- Panel to daemon: every request is signed (HMAC) and sent over TLS with a pinned certificate.
+- Servers run in containers with all capabilities dropped, a read-only root, a non-root user and limits; file access cannot escape the server folder through symlinks.
+- **Docker access is root-equivalent.** Someone who controls an administrator account controls the machine. Use 2FA, hand out `admins.manage`, `nodes.manage` and the database and file permissions carefully, and never expose the panel over plain HTTP.
+
+Report vulnerabilities privately (see the repository's Security tab).
+
+## Related
+
+[Getting started](getting-started.md#3-sign-in-and-protect-your-account) · [Alerts](alerts.md) · [Updating and backing up](updating.md)

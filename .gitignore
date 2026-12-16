@@ -1,0 +1,12 @@
+node_modules
+dist
+.next
+.env
+.env.*
+*.log
+daemon/bin
+.DS_Store
+*.tsbuildinfo
+
+# Local Redis snapshots
+dump.rdb

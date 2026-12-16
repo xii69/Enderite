@@ -1,0 +1,10 @@
+[Unit]
+Description=Enderite updater (applies a verified release, rolls back if it does not become healthy)
+After=network-online.target postgresql.service docker.service
+
+[Service]
+Type=oneshot
+# Runs as root on purpose: it replaces /opt/enderite and restarts the services. The API only drops a request file;
+# everything is re-verified here against /etc/enderite/release-keys, which the API user cannot modify.
+ExecStart=/usr/local/lib/enderite/apply-update.sh
+TimeoutStartSec=3h

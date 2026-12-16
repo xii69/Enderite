@@ -1,0 +1,23 @@
+{
+  "name": "enderite",
+  "private": true,
+  "version": "1.0.0",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "dev:api": "pnpm --filter @enderite/api dev",
+    "dev:panel": "pnpm --filter @enderite/panel dev",
+    "db:migrate": "pnpm --filter @enderite/api prisma:deploy",
+    "daemon:build": "cd daemon && go build -o ../dist/enderite-daemon ./cmd/enderite-daemon"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xii69/Enderite.git"
+  }
+}

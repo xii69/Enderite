@@ -1,0 +1,7 @@
+-- AlterEnum
+ALTER TYPE "SoftwareType" ADD VALUE IF NOT EXISTS 'FABRIC';
+ALTER TYPE "SoftwareType" ADD VALUE IF NOT EXISTS 'FORGE';
+ALTER TYPE "SoftwareType" ADD VALUE IF NOT EXISTS 'NEOFORGE';
+
+-- AlterTable
+ALTER TABLE "Installation" ADD COLUMN "launchFile" TEXT;

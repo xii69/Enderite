@@ -1,0 +1,8 @@
+{
+  "nodeId": "<from panel>",
+  "secret": "<from panel, shown once>",
+  "listen": "127.0.0.1:8443",
+  "tls": true,
+  "dataRoot": "/var/lib/enderite",
+  "dockerSocket": "/var/run/docker.sock"
+}

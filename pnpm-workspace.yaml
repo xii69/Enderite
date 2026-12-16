@@ -1,0 +1,19 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+onlyBuiltDependencies:
+  - argon2
+  - "@prisma/client"
+  - "@prisma/engines"
+  - prisma
+  - "@nestjs/core"
+overrides:
+  # monaco-editor bundles dompurify; advisories fixed in 3.4.17
+  dompurify: ">=3.4.17"
+  # build-tool (Nest CLI) advisories; patched majors
+  glob: ">=14.0.6"
+  minimatch: ">=11.0.8"
+  # more build/test-tool advisories (Prisma CLI, Jest, Nest CLI); none of these run inside the panel
+  effect: ">=3.22.1 <4"
+  cross-spawn: ">=7.1.0"
+  terser: ">=5.51.3"

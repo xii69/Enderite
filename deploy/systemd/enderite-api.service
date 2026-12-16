@@ -1,0 +1,26 @@
+[Unit]
+Description=Enderite API
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target
+
+[Service]
+User=enderite
+Group=enderite
+EnvironmentFile=/etc/enderite/api.env
+WorkingDirectory=/opt/enderite/apps/api
+ExecStartPre=@NODE@ dist/cli.js migrate
+ExecStart=@NODE@ dist/main.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+# Database backups (MariaDB/Redis pages). The leading '-' keeps the unit starting if the directory does not exist yet.
+ReadWritePaths=-/var/lib/enderite/db-backups
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target
