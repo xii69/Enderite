@@ -1,0 +1,183 @@
+# Builds, signs and publishes an Enderite release from the Actions tab (Run workflow).
+# Needs one repository secret: ENDERITE_RELEASE_KEY = the Ed25519 private key (PEM) that matches
+# deploy/release-keys/enderite-release.pub. The files are the same ones scripts/release.sh writes on a PC.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. 1.0.1. Leave empty to use the version in package.json."
+        required: false
+        default: ""
+      notes:
+        description: "Release notes (optional). Leave empty for an automatic list of changes."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run this workflow on the main branch (it was started on ${GITHUB_REF})."
+          exit 1
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Work out the version and the commit
+        id: v
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          V="${INPUT_VERSION#v}"
+          V="${V//[[:space:]]/}"
+          [ -n "$V" ] || V="$(jq -r .version package.json)"
+          if ! [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::\"$V\" is not a version like 1.2.3."
+            exit 1
+          fi
+          TAG="v$V"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. Raise the version in package.json (all four package.json files), push, and run again."
+            exit 1
+          fi
+          LATEST="$(gh release view --json tagName --jq .tagName 2>/dev/null || true)"
+          if [ -n "$LATEST" ]; then
+            L="${LATEST#v}"
+            if [ "$L" = "$V" ] || [ "$(printf '%s\n%s\n' "$L" "$V" | sort -V | tail -n1)" != "$V" ]; then
+              echo "::error::$V is not newer than the latest release $LATEST. Panels only install newer versions."
+              exit 1
+            fi
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            SHA="$(git rev-parse "$TAG^{commit}")"
+            TAG_EXISTS=true
+            echo "Tag $TAG already exists; building that commit ($SHA)."
+            git checkout -q --detach "$SHA"
+          else
+            SHA="$(git rev-parse HEAD)"
+            TAG_EXISTS=false
+            echo "Tag $TAG does not exist yet; building the current main commit ($SHA) and tagging it."
+          fi
+          for f in package.json apps/api/package.json apps/panel/package.json packages/shared/package.json; do
+            got="$(jq -r .version "$f")"
+            if [ "$got" != "$V" ]; then
+              echo "::error::$f says version $got, not $V. Set the version in all four package.json files, push, and run again."
+              exit 1
+            fi
+          done
+          {
+            echo "version=$V"
+            echo "tag=$TAG"
+            echo "sha=$SHA"
+            echo "tag_exists=$TAG_EXISTS"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Install Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: daemon/go.mod
+          cache-dependency-path: daemon/go.sum
+
+      - name: Load the signing key
+        env:
+          ENDERITE_RELEASE_KEY: ${{ secrets.ENDERITE_RELEASE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ENDERITE_RELEASE_KEY}" ]; then
+            echo "::error::The ENDERITE_RELEASE_KEY secret is missing. Add it under Settings > Secrets and variables > Actions (the whole contents of enderite-release.key)."
+            exit 1
+          fi
+          umask 077
+          KEY="$RUNNER_TEMP/enderite-release.key"
+          printf '%s\n' "$ENDERITE_RELEASE_KEY" > "$KEY"
+          chmod 600 "$KEY"
+          if ! openssl pkey -in "$KEY" -pubout -out "$RUNNER_TEMP/derived.pub" 2>/dev/null; then
+            echo "::error::ENDERITE_RELEASE_KEY is not a valid private key. Paste the whole file, including the BEGIN and END lines."
+            exit 1
+          fi
+          match=0
+          for p in deploy/release-keys/*.pub; do
+            if [ "$(openssl pkey -pubin -in "$p" -outform DER 2>/dev/null | sha256sum)" = "$(openssl pkey -pubin -in "$RUNNER_TEMP/derived.pub" -outform DER | sha256sum)" ]; then match=1; fi
+          done
+          rm -f "$RUNNER_TEMP/derived.pub"
+          if [ "$match" -ne 1 ]; then
+            echo "::error::ENDERITE_RELEASE_KEY does not match the public key in deploy/release-keys/. Panels would refuse this release."
+            exit 1
+          fi
+          echo "Signing key loaded and it matches deploy/release-keys/."
+
+      - name: Build and sign
+        run: scripts/release.sh build "${{ steps.v.outputs.version }}" --key "$RUNNER_TEMP/enderite-release.key" --out "$RUNNER_TEMP/release"
+
+      - name: Remove the signing key
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/enderite-release.key" ]; then shred -u "$RUNNER_TEMP/enderite-release.key"; fi
+
+      - name: Tag the commit
+        if: steps.v.outputs.tag_exists == 'false'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${{ steps.v.outputs.tag }}" -m "Enderite ${{ steps.v.outputs.version }}" "${{ steps.v.outputs.sha }}"
+          git push origin "refs/tags/${{ steps.v.outputs.tag }}"
+
+      - name: Publish the GitHub release
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          V="${{ steps.v.outputs.version }}"
+          TAG="${{ steps.v.outputs.tag }}"
+          DIR="$RUNNER_TEMP/release"
+          files=("$DIR/enderite-$V.tar.gz" "$DIR/enderite-daemon-linux-amd64" "$DIR/enderite-daemon-linux-arm64" "$DIR/manifest.json" "$DIR/manifest.json.sig")
+          for f in "${files[@]}"; do [ -s "$f" ] || { echo "::error::$(basename "$f") was not produced."; exit 1; }; done
+          if [ -n "$NOTES" ]; then notes=(--notes "$NOTES"); else notes=(--generate-notes); fi
+          # Uploaded as a draft first, so panels never see a release whose files are still uploading.
+          gh release create "$TAG" "${files[@]}" --verify-tag --draft --title "Enderite $V" "${notes[@]}"
+          gh release edit "$TAG" --draft=false --latest
+          echo "Published $TAG: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/$TAG"
+
+      - name: Check what panels will download
+        run: |
+          set -euo pipefail
+          V="${{ steps.v.outputs.version }}"
+          base="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/latest/download"
+          sleep 5
+          got="$(curl -fsSL "$base/manifest.json" | jq -r .version)"
+          if [ "$got" != "$V" ]; then
+            echo "::error::$base/manifest.json shows version $got, expected $V."
+            exit 1
+          fi
+          curl -fsSL "$base/manifest.json.sig" -o /dev/null
+          echo "Panels now see version $V at $base."
