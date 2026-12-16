@@ -1,7 +1,7 @@
 {
   "name": "enderite",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22.12"
