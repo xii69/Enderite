@@ -1,4 +1,4 @@
-import { BadGatewayException, BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, ConflictException, HttpException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -101,6 +101,18 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
    * The API cannot change anything under /opt itself, and the updater re-verifies the signature with its own keys.
    */
   async apply(version: string, adminId: string, ip: string | null) {
+    try { return await this.stage(version, adminId, ip); } catch (e) {
+      if (e instanceof HttpException) throw e;
+      const err = e as NodeJS.ErrnoException;
+      this.log.error(`update ${version}: ${err.stack ?? err.message}`);
+      const hint = err.code === 'EROFS' || err.code === 'EACCES' || err.code === 'EPERM'
+        ? ` The API may not write to ${this.env.updates.dir}. On the machine, update once with sudo ./scripts/update.sh --ref v${version}; that also fixes in-panel updates for the future.`
+        : '';
+      throw new ServiceUnavailableException(`The update could not be prepared: ${err.message}.${hint}`);
+    }
+  }
+
+  private async stage(version: string, adminId: string, ip: string | null) {
     const { manifest, raw, sig } = await this.fetchManifest();
     if (manifest.version !== version) throw new ConflictException(`The latest signed release is ${manifest.version}, not ${version}. Run a new check.`);
     if (compareSemver(manifest.version, CURRENT_VERSION) <= 0) throw new ConflictException(`${manifest.version} is not newer than the installed ${CURRENT_VERSION} (downgrades are refused)`);

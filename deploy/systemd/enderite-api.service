@@ -18,6 +18,8 @@ ProtectHome=true
 PrivateTmp=true
 # Database backups (MariaDB/Redis pages). The leading '-' keeps the unit starting if the directory does not exist yet.
 ReadWritePaths=-/var/lib/enderite/db-backups
+# In-panel updates: the API downloads a verified release here and drops request.json for the root-owned updater.
+ReadWritePaths=-/var/lib/enderite/updates
 ProtectKernelTunables=true
 ProtectControlGroups=true
 RestrictSUIDSGID=true
