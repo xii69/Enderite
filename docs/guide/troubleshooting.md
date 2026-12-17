@@ -63,6 +63,7 @@ A node is shown Offline only after two failed checks in a row.
 Look at the **Installation** and **Activity** tabs and `journalctl -u enderite-daemon`. The usual causes:
 - Docker is not running (`systemctl status docker`).
 - The Java image cannot be downloaded (no internet, or a registry mirror problem).
+- "Image is not present on the node": the server's Java image was removed from Docker (for example by `docker system prune -a`). Starting a server downloads a missing image again by itself; if that fails, the message says why, and `sudo docker pull <image>` with the image named in the message fixes it by hand.
 - The disk limit is smaller than the data.
 - The port is already in use by another program or server.
 - A manual-JAR server has no jar uploaded yet.

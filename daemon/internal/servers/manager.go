@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -114,10 +115,8 @@ func (m *Manager) ensure(ctx context.Context, id string, spec *Spec, res *Ensure
 		return "", err
 	}
 	ChownTree(dir, m.User)
-	if ok, err := m.Docker.ImageExists(ctx, s.Image); err != nil {
+	if err := m.ensureImage(ctx, s.Image); err != nil {
 		return "", err
-	} else if !ok {
-		return "", ErrImageMissing
 	}
 	if s.JavaRuntime != "" && !m.JavaInstalled(s.JavaRuntime) {
 		return "", fmt.Errorf("%w: the selected Java runtime is not installed on this node", ErrConflict)
@@ -558,4 +557,21 @@ func quotaErr(err error) error {
 		}
 	}
 	return err
+}
+
+// ensureImage makes sure the Java image a server runs on is on the node. Images can disappear without the server
+// changing (a manual docker image prune or system prune, Docker reinstalled or switched to another image store), so a
+// missing one is pulled again here instead of refusing the start until someone runs an install.
+func (m *Manager) ensureImage(ctx context.Context, ref string) error {
+	ok, err := m.Docker.ImageExists(ctx, ref)
+	if err != nil || ok {
+		return err
+	}
+	pctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	log.Printf("image %s is missing on this node; pulling it again", ref)
+	if err := m.Docker.PullImage(pctx, ref, nil); err != nil {
+		return fmt.Errorf("%w (pulling %s again failed: %v)", ErrImageMissing, ref, err)
+	}
+	return nil
 }

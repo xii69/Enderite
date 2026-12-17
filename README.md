@@ -8,7 +8,7 @@ Create a server in a few clicks, watch its console, edit its files, install plug
 back it up and keep an eye on it from your phone. Self-hosted and open source.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Version: 1.0.2](https://img.shields.io/badge/version-1.0.2-blue.svg)](https://github.com/xii69/Enderite/releases)
+[![Version: 1.0.3](https://img.shields.io/badge/version-1.0.3-blue.svg)](https://github.com/xii69/Enderite/releases)
 
 [Screenshots](#screenshots) · [Features](#features) · [Install](#install) · [Updating](#updating) · [Documentation](docs/README.md) · [Report a problem](https://github.com/xii69/Enderite/issues) · [Discord support](https://discord.gg/sp4jSSUdQU)
 
@@ -153,7 +153,7 @@ old one by itself.
 ```bash
 cd Enderite
 sudo ./scripts/update.sh                  # the newest code on main
-sudo ./scripts/update.sh --ref v1.0.2     # exactly this release
+sudo ./scripts/update.sh --ref v1.0.3     # exactly this release
 ```
 
 Either way, **running Minecraft servers keep running**; only the panel is unavailable for a minute or so. Other machines

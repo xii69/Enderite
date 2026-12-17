@@ -109,10 +109,8 @@ func (m *Manager) RunShell(ctx context.Context, store *jobs.Store, jobID, id str
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return errors.New("the server has no folder yet")
 	}
-	if ok, err := m.Docker.ImageExists(ctx, req.Image); err != nil {
+	if err := m.ensureImage(ctx, req.Image); err != nil {
 		return err
-	} else if !ok {
-		return ErrImageMissing
 	}
 	if req.JavaRuntime != "" && !m.JavaInstalled(req.JavaRuntime) {
 		return fmt.Errorf("%w: the selected Java runtime is not installed on this node", ErrConflict)
