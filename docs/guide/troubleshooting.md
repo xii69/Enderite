@@ -68,6 +68,14 @@ Look at the **Installation** and **Activity** tabs and `journalctl -u enderite-d
 - The port is already in use by another program or server.
 - A manual-JAR server has no jar uploaded yet.
 
+### "This node cannot reach the image registry"
+Docker Hub is blocked or unreachable from the machine, so a Java image cannot be downloaded. Either download it through a mirror and give it its usual name, which needs no restart (replace the mirror with one that works where your machine is):
+```
+sudo docker pull <mirror>/library/debian:bookworm-slim
+sudo docker tag <mirror>/library/debian:bookworm-slim debian:bookworm-slim
+```
+or add `"registry-mirrors": ["https://<mirror>"]` to `/etc/docker/daemon.json` and run `sudo systemctl restart docker` (this restarts every container on the machine), or copy the image from a machine that has it: `docker save debian:bookworm-slim -o image.tar` there, copy the file over, and `sudo docker load -i image.tar` here.
+
 ### The server is running (the log shows "Done") but Enderite says "Starting"
 Enderite marks a server **Running** when it prints its `Done (…)!` line. Update the node's daemon to protocol 18 or newer ([Updating](updating.md#updating-other-machines-nodes)): older daemons only looked at the last 300 log lines, so a server that prints a lot after `Done` (many worlds, chatty plugins) was never seen as ready. If your server software prints a different line, set the server's **Ready pattern** (Startup card on the Installation tab), for example `Listening on .*:\d+` or `Server is ready`.
 

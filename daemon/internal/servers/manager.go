@@ -115,8 +115,12 @@ func (m *Manager) ensure(ctx context.Context, id string, spec *Spec, res *Ensure
 		return "", err
 	}
 	ChownTree(dir, m.User)
-	if err := m.ensureImage(ctx, s.Image); err != nil {
-		return "", err
+	// A server with fonts runs on the image built from its base image, so while that one is on the node the base
+	// image itself is not needed (and is not downloaded again, which may not be possible from here).
+	if !(s.Fonts && m.hasImage(ctx, fontsTag(s.Image))) {
+		if err := m.ensureImage(ctx, s.Image); err != nil {
+			return "", err
+		}
 	}
 	if s.JavaRuntime != "" && !m.JavaInstalled(s.JavaRuntime) {
 		return "", fmt.Errorf("%w: the selected Java runtime is not installed on this node", ErrConflict)
@@ -571,7 +575,16 @@ func (m *Manager) ensureImage(ctx context.Context, ref string) error {
 	defer cancel()
 	log.Printf("image %s is missing on this node; pulling it again", ref)
 	if err := m.Docker.PullImage(pctx, ref, nil); err != nil {
-		return fmt.Errorf("%w (pulling %s again failed: %v)", ErrImageMissing, ref, err)
+		hint := ""
+		if s := err.Error(); pctx.Err() != nil || strings.Contains(s, "timeout") || strings.Contains(s, "dial tcp") || strings.Contains(s, "no such host") || strings.Contains(s, "connection refused") {
+			hint = ". This node cannot reach the image registry: set a registry mirror in /etc/docker/daemon.json, or copy the image from another machine with docker save and docker load"
+		}
+		return fmt.Errorf("%w (downloading %s again failed: %v%s)", ErrImageMissing, ref, err, hint)
 	}
 	return nil
+}
+
+func (m *Manager) hasImage(ctx context.Context, ref string) bool {
+	ok, err := m.Docker.ImageExists(ctx, ref)
+	return err == nil && ok
 }
