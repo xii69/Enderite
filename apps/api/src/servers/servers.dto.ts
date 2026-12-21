@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ICON_COLOR_PATTERN, ICON_NAMES } from '@enderite/shared';
 import { PageQuery } from '../common/pagination';
 
 export const SOFTWARE = ['VANILLA', 'SPIGOT', 'PAPER', 'PURPUR', 'LEAF', 'FOLIA', 'VELOCITY', 'FABRIC', 'FORGE', 'NEOFORGE', 'APP'] as const;
@@ -60,6 +61,8 @@ export class UpdateServerDto {
   @ApiPropertyOptional({ nullable: true, description: 'A regular expression for the console line that means the server is up, for forks that do not print the usual "Done (…)!" line. null or empty = the usual line. Needs daemon protocol 18.' }) @IsOptional() @IsString() @MaxLength(200) readyPattern?: string | null;
   @ApiPropertyOptional({ description: 'Environment variables of the server process (no variables that inject code into the JVM)' }) @IsOptional() @IsObject() envVars?: Record<string, string>;
   @ApiPropertyOptional({ type: [String], description: 'Labels for finding and grouping servers (at most 8)' }) @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true }) @Length(0, 64, { each: true }) tags?: string[];
+  @ApiPropertyOptional({ nullable: true, enum: ICON_NAMES as unknown as string[], description: 'The server\'s icon in the panel. null: chosen automatically' }) @IsOptional() @IsIn(ICON_NAMES as unknown as string[]) icon?: string | null;
+  @ApiPropertyOptional({ nullable: true, description: 'The icon\'s colour: a name that follows the theme (red, orange, yellow, lime, green, teal, cyan, blue, indigo, purple, pink, gray) or #rrggbb. null: chosen automatically' }) @IsOptional() @Matches(ICON_COLOR_PATTERN, { message: 'That colour does not exist: use a colour name or #rrggbb' }) iconColor?: string | null;
   @ApiPropertyOptional({ enum: ['MANUAL', 'AUTO', 'PERCENT', 'FIXED'], description: 'How the Java heap is sized. MANUAL: heapValue MiB is the server memory (-Xms = -Xmx) and memoryMb is the container limit; no other JVM area is capped. AUTO: whatever is left of the limit after the other memory areas. PERCENT: a share of the limit. FIXED: an exact size in MiB.' }) @IsOptional() @IsIn(['MANUAL', 'AUTO', 'PERCENT', 'FIXED']) heapMode?: 'MANUAL' | 'AUTO' | 'PERCENT' | 'FIXED';
   @ApiPropertyOptional({ nullable: true, description: 'Server memory in MiB (MANUAL or FIXED, at least 256) or percent of the limit (PERCENT, 25-90). Ignored for AUTO.' }) @IsOptional() @IsInt() @Min(1) @Max(1048576) heapValue?: number | null;
   @ApiPropertyOptional({ enum: ['NONE', 'RECOMMENDED'], description: 'RECOMMENDED adds the published tuned JVM flags for this kind of server (Aikar\'s flags, or Velocity\'s flags for proxies).' }) @IsOptional() @IsIn(['NONE', 'RECOMMENDED']) flagPreset?: 'NONE' | 'RECOMMENDED';

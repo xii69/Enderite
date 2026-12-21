@@ -1,5 +1,7 @@
+import type { ResolvedIcon } from '@enderite/shared';
+
 /** Ranking for the command palette (Ctrl/Cmd+K): every word typed must appear, earlier and at word starts counts more. */
-export interface PaletteItem { id: string; label: string; hint?: string; group: 'Go to' | 'Servers' | 'Actions'; keywords?: string; href: string }
+export interface PaletteItem { id: string; label: string; hint?: string; group: 'Go to' | 'Servers' | 'Actions'; keywords?: string; href: string; glyph?: ResolvedIcon }
 
 function score(item: PaletteItem, words: string[]): number {
   const label = item.label.toLowerCase();

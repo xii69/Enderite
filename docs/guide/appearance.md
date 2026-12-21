@@ -25,6 +25,17 @@ To add a language, create a file like `es.ts`, add it to `index.ts`, and add one
 
 The theme is applied before the page is drawn, so there is no flash of the wrong colours.
 
+## Icons
+
+**Settings → Icons.** Every page in the menu has its own icon and colour. Click one to change either of them.
+
+- **The twelve named colours follow the theme:** each theme has its own shade of them, so the icons keep fitting when you switch.
+- **A custom colour** (the dropper) stays exactly as you picked it in every theme.
+- **Automatic** gives the icon or the colour back to the panel, and **Reset all icons** does so for the whole menu.
+- The choices are saved on your account.
+
+Servers have an icon too; see [Servers](servers.md#a-servers-icon).
+
 ## The section a server opens on
 
 **Settings → Language and appearance → Section a server opens on.** Pick, for example, **Console** and every server you open from the list or the dashboard lands on its console instead of the Overview. The choice is saved on your account and follows you between browsers.
@@ -36,7 +47,7 @@ The theme is applied before the page is drawn, so there is no flash of the wrong
 
 ## Who can change what
 
-| | Own language, theme, first section | Panel defaults (language, theme) |
+| | Own language, theme, icons, first section | Panel defaults (language, theme) |
 |---|---|---|
 | Every administrator | Yes | No |
 | Owner | Yes | Yes |

@@ -69,6 +69,47 @@ html[data-theme='contrast'] {
 }
 html[data-theme='contrast'] .bg-accent { color: #000000; }
 html[data-theme='contrast'] :focus-visible { outline-width: 3px; }
+/* Icon colours: every theme has its own shade of the same twelve names, so icons fit the theme until somebody picks a fixed colour. */
+:root {
+  --icon-red: #f87171; --icon-orange: #fb923c; --icon-yellow: #facc15; --icon-lime: #a3e635; --icon-green: #4ade80; --icon-teal: #2dd4bf;
+  --icon-cyan: #22d3ee; --icon-blue: #60a5fa; --icon-indigo: #818cf8; --icon-purple: #c084fc; --icon-pink: #f472b6; --icon-gray: #a1a1aa;
+}
+html[data-theme='light'] {
+  --icon-red: #dc2626; --icon-orange: #c2410c; --icon-yellow: #a16207; --icon-lime: #4d7c0f; --icon-green: #15803d; --icon-teal: #0f766e;
+  --icon-cyan: #0e7490; --icon-blue: #2563eb; --icon-indigo: #4f46e5; --icon-purple: #9333ea; --icon-pink: #db2777; --icon-gray: #5f5f6b;
+}
+html[data-theme='midnight'] {
+  --icon-red: #ff8a8a; --icon-orange: #ffa566; --icon-yellow: #ffd75e; --icon-lime: #b7ea5a; --icon-green: #4fe0a0; --icon-teal: #3fdcc8;
+  --icon-cyan: #52d4f7; --icon-blue: #7aa5ff; --icon-indigo: #9a94ff; --icon-purple: #c795ff; --icon-pink: #ff8ac6; --icon-gray: #a3aecb;
+}
+html[data-theme='nord'] {
+  --icon-red: #f0a0a6; --icon-orange: #ebaf96; --icon-yellow: #ebcb8b; --icon-lime: #bccf8a; --icon-green: #a3be8c; --icon-teal: #8fbcbb;
+  --icon-cyan: #88c0d0; --icon-blue: #8fb2d9; --icon-indigo: #a5a8e0; --icon-purple: #c4a0bd; --icon-pink: #dfa0c0; --icon-gray: #b4bdcf;
+}
+html[data-theme='dracula'] {
+  --icon-red: #ff6e6e; --icon-orange: #ffb86c; --icon-yellow: #f1fa8c; --icon-lime: #c3f76a; --icon-green: #50fa7b; --icon-teal: #5cebc5;
+  --icon-cyan: #8be9fd; --icon-blue: #80b4ff; --icon-indigo: #a29bff; --icon-purple: #bd93f9; --icon-pink: #ff79c6; --icon-gray: #a1a7c6;
+}
+html[data-theme='forest'] {
+  --icon-red: #f58a7c; --icon-orange: #f0a35e; --icon-yellow: #e8cf5a; --icon-lime: #b4e05a; --icon-green: #4ade80; --icon-teal: #3fd0ac;
+  --icon-cyan: #5accd6; --icon-blue: #74b4ec; --icon-indigo: #98a4f0; --icon-purple: #c59af0; --icon-pink: #ee90bc; --icon-gray: #9db3a6;
+}
+html[data-theme='sunset'] {
+  --icon-red: #ff7a70; --icon-orange: #fb923c; --icon-yellow: #fcc94a; --icon-lime: #c6d95a; --icon-green: #7fd888; --icon-teal: #5ccfb8;
+  --icon-cyan: #6cc6dc; --icon-blue: #86b0f0; --icon-indigo: #a8a0f5; --icon-purple: #d093ee; --icon-pink: #ff85b0; --icon-gray: #b9a4a8;
+}
+html[data-theme='solarized'] {
+  --icon-red: #c62f2c; --icon-orange: #b8450f; --icon-yellow: #8a6800; --icon-lime: #5a7000; --icon-green: #2e7a3c; --icon-teal: #1d7a72;
+  --icon-cyan: #14748c; --icon-blue: #1f70ad; --icon-indigo: #5a5fb8; --icon-purple: #8650a8; --icon-pink: #c22d78; --icon-gray: #5b727a;
+}
+html[data-theme='paper'] {
+  --icon-red: #b91c1c; --icon-orange: #b8430b; --icon-yellow: #946200; --icon-lime: #567012; --icon-green: #2f6f3a; --icon-teal: #1c706a;
+  --icon-cyan: #1a6c85; --icon-blue: #2d62b3; --icon-indigo: #5551b5; --icon-purple: #8442a5; --icon-pink: #b52c6b; --icon-gray: #6b6256;
+}
+html[data-theme='contrast'] {
+  --icon-red: #ff7070; --icon-orange: #ffa040; --icon-yellow: #ffe600; --icon-lime: #b8ff3d; --icon-green: #4dff88; --icon-teal: #3dffd8;
+  --icon-cyan: #3deaff; --icon-blue: #6fb7ff; --icon-indigo: #a3a3ff; --icon-purple: #d58cff; --icon-pink: #ff80cc; --icon-gray: #d9d9d9;
+}
 /* Compact density: tighter cards, table cells and form controls on screens that have a mouse. */
 @media (pointer: fine) {
   html[data-density='compact'] .p-5 { padding: 0.875rem; }

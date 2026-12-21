@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { NodeDto, Paginated, ServerDto } from '@enderite/shared';
+import { ServerIcon } from '@/components/icons';
 import { ServerRow } from '@/components/server-ui';
 import { actionLabel } from '@/lib/audit';
 import { api } from '@/lib/api';
@@ -62,7 +63,7 @@ export default function Dashboard() {
           <Card className="divide-y divide-border p-0">
             {attention.map((s) => (
               <Link key={s.id} href={`/servers/${s.id}?tab=Console`} className="flex items-center justify-between gap-3 px-5 py-2.5 text-sm hover:bg-surface-2">
-                <span className="min-w-0 truncate">{s.name}</span><span className="shrink-0 text-xs text-danger">{t(`state.${s.state}`)}</span>
+                <span className="flex min-w-0 items-center gap-2.5"><ServerIcon server={s} size="sm" /><span className="truncate">{s.name}</span></span><span className="shrink-0 text-xs text-danger">{t(`state.${s.state}`)}</span>
               </Link>
             ))}
           </Card>

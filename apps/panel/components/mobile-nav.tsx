@@ -6,7 +6,8 @@ import { Modal } from '@/components/ui/modal';
 import { badge } from '@/lib/notifications';
 import { useUnread } from '@/lib/use-unread';
 import { cn } from '@/lib/utils';
-import { navKey, type NavItem } from '@/components/shell';
+import { CategoryGlyph } from '@/components/icons';
+import { categoryOf, navKey, type NavItem } from '@/components/shell';
 import { useT } from '@/components/appearance-provider';
 
 /** The pages that get a button of their own on a phone; everything else sits behind "More". */
@@ -24,9 +25,9 @@ export function MobileNav({ items, isActive, onSignOut, username }: { items: Nav
   return (
     <>
       <nav aria-label={t('shell.mainMobile')} className="bottom-chrome fixed inset-x-0 bottom-0 z-30 flex h-[calc(var(--nav-h)+env(safe-area-inset-bottom))] border-t border-border bg-surface/95 px-1 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
-        {main.map(({ href, icon: Icon }) => (
+        {main.map(({ href }) => (
           <Link key={href} href={href} aria-current={isActive(href) ? 'page' : undefined} className={cn(tab, isActive(href) ? 'text-accent' : 'text-muted')}>
-            <span className="relative"><Icon size={19} aria-hidden />{href === '/notifications' && unread > 0 && <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-medium text-white" data-testid="nav-unread">{badge(unread)}</span>}</span>
+            <span className="relative"><CategoryGlyph category={categoryOf(href)} size={19} />{href === '/notifications' && unread > 0 && <span className="absolute -right-2.5 -top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-medium text-white" data-testid="nav-unread">{badge(unread)}</span>}</span>
             <span>{t(navKey(href))}</span>
           </Link>
         ))}
@@ -37,10 +38,10 @@ export function MobileNav({ items, isActive, onSignOut, username }: { items: Nav
       {more && (
         <Modal title={t('shell.more')} onClose={() => setMore(false)}>
           <ul className="grid grid-cols-3 gap-2" aria-label={t('shell.morePages')}>
-            {rest.map(({ href, icon: Icon }) => (
+            {rest.map(({ href }) => (
               <li key={href}><Link href={href} onClick={() => setMore(false)} aria-current={isActive(href) ? 'page' : undefined}
                 className={cn('flex h-full min-h-[4.5rem] flex-col items-center justify-center gap-1.5 rounded-lg border border-border px-2 py-3 text-center text-xs', isActive(href) ? 'border-accent text-accent' : 'text-fg hover:bg-surface-2')}>
-                <Icon size={18} aria-hidden /><span className="break-words">{t(navKey(href))}</span></Link></li>
+                <CategoryGlyph category={categoryOf(href)} size={20} /><span className="break-words">{t(navKey(href))}</span></Link></li>
             ))}
           </ul>
           <button type="button" onClick={() => { setMore(false); onSignOut(); }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2.5 text-sm text-muted hover:bg-surface-2 hover:text-fg">

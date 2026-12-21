@@ -1,14 +1,15 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { DEFAULT_LANGUAGE, DEFAULT_THEME, isLanguage, isServerTab, isTheme, LANGUAGES, THEMES } from '@enderite/shared';
+import { type CategoryIcons, DEFAULT_LANGUAGE, DEFAULT_THEME, isLanguage, isServerTab, isTheme, LANGUAGES, parseCategoryIcons, readCategoryIcons, THEMES } from '@enderite/shared';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 
 const KEY = 'panel.appearance';
 
 export interface SiteAppearance { defaultLanguage: string; defaultTheme: string }
-export interface AccountAppearance { language: string | null; theme: string | null; defaultTab: string | null }
+export interface AccountAppearance { language: string | null; theme: string | null; defaultTab: string | null; categoryIcons: CategoryIcons }
 
-/** Language and theme: the panel's defaults (owner) and each administrator's own choice. */
+/** Language, theme and icons: the panel's defaults (owner) and each administrator's own choice. */
 @Injectable()
 export class AppearanceService {
   constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
@@ -35,17 +36,18 @@ export class AppearanceService {
   }
 
   async mine(adminId: string): Promise<AccountAppearance> {
-    const a = await this.prisma.admin.findUniqueOrThrow({ where: { id: adminId }, select: { language: true, theme: true, defaultTab: true } });
-    return { language: isLanguage(a.language) ? a.language : null, theme: isTheme(a.theme) ? a.theme : null, defaultTab: isServerTab(a.defaultTab) ? a.defaultTab : null };
+    const a = await this.prisma.admin.findUniqueOrThrow({ where: { id: adminId }, select: { language: true, theme: true, defaultTab: true, categoryIcons: true } });
+    return { language: isLanguage(a.language) ? a.language : null, theme: isTheme(a.theme) ? a.theme : null, defaultTab: isServerTab(a.defaultTab) ? a.defaultTab : null, categoryIcons: readCategoryIcons(a.categoryIcons) };
   }
 
-  async setMine(adminId: string, dto: { language?: string | null; theme?: string | null; defaultTab?: string | null }, ip: string | null): Promise<AccountAppearance> {
+  async setMine(adminId: string, dto: { language?: string | null; theme?: string | null; defaultTab?: string | null; categoryIcons?: Record<string, unknown> | null }, ip: string | null): Promise<AccountAppearance> {
     const data: Partial<AccountAppearance> = {};
     if (dto.language !== undefined) { if (dto.language !== null && !isLanguage(dto.language)) throw new BadRequestException('That language is not available'); data.language = dto.language; }
     if (dto.theme !== undefined) { if (dto.theme !== null && !isTheme(dto.theme)) throw new BadRequestException('That theme does not exist'); data.theme = dto.theme; }
     if (dto.defaultTab !== undefined) { if (dto.defaultTab !== null && !isServerTab(dto.defaultTab)) throw new BadRequestException('That section does not exist'); data.defaultTab = dto.defaultTab; }
+    if (dto.categoryIcons !== undefined) { const r = parseCategoryIcons(dto.categoryIcons ?? {}); if ('error' in r) throw new BadRequestException(r.error); data.categoryIcons = r.icons; }
     if (Object.keys(data).length) {
-      await this.prisma.admin.update({ where: { id: adminId }, data });
+      await this.prisma.admin.update({ where: { id: adminId }, data: data as Prisma.AdminUpdateInput });
       await this.audit.record({ adminId, action: 'appearance.preferences', targetType: 'admin', targetId: adminId, ip, metadata: { fields: Object.keys(data) } });
     }
     return this.mine(adminId);

@@ -8,6 +8,7 @@ import { swipeAction, swipeLeft } from '@/lib/swipe';
 import { allowedPower, softwareTitle, STATE_META, type PowerAction } from '@/lib/servers';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
+import { ServerIcon } from '@/components/icons';
 import { cn, formatBytes } from '@/lib/utils';
 import { useAuth } from '@/components/auth-provider';
 import { useDialogs } from '@/components/ui/dialogs';
@@ -67,11 +68,14 @@ export function ServerRow({ s, reload, onError }: { s: ServerDto; reload: () => 
     <Card className="flex h-full min-w-0 flex-col justify-between gap-3"
       onTouchStart={(e) => { const t = e.touches[0]; touch.current = t ? { x: t.clientX, y: t.clientY } : null; }}
       onTouchEnd={(e) => { const t = e.changedTouches[0]; const st = touch.current; touch.current = null; if (t && st && swipeLeft(t.clientX - st.x, t.clientY - st.y)) void swiped(); }}>
-      <div className="min-w-0 flex-1">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <ServerIcon server={s} />
+        <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2"><Link href={`/servers/${s.id}`} className="truncate font-medium hover:text-accent">{s.name}</Link><StateBadge state={s.state} /></div>
         <p className="mt-0.5 truncate text-xs text-muted">{softwareTitle(s)} · {s.node.name} · {s.address ?? s.addressNote}</p>
         {s.state === 'INSTALLING' && s.installation && <p className="mt-1 text-xs text-accent">{t('power.installing', { percent: s.installation.progress })}</p>}
         {s.lastError && (s.state === 'ERROR' || s.state === 'CRASHED') && <p className="mt-1 truncate text-xs text-danger">{s.lastError}</p>}
+        </div>
       </div>
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-muted tabular-nums" role={hint ? 'status' : undefined}>{hint || (s.live ? `${formatBytes(s.live.memoryBytes)} / ${formatBytes(s.live.memoryLimitBytes)}` : '\u00a0')}</p>

@@ -15,6 +15,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { ErrorText, Input, Label } from '@/components/ui/input';
 import { HealthCard } from '@/components/server/health-card';
 import { EnvironmentCard } from '@/components/server/environment-card';
+import { ServerIcon, ServerIconCard } from '@/components/icons';
 import { PowerButtons, StateBadge } from '@/components/server-ui';
 import { useAuth } from '@/components/auth-provider';
 import { SERVER_TABS, type Permission, type ServerTab } from '@enderite/shared';
@@ -315,6 +316,7 @@ function Settings({ s, reload, onError }: { s: ServerDto; reload: () => void; on
         {!stopped && <p className="text-xs text-muted md:col-span-3">{tx('server-page.resourceLimitsOnlyChanged')}</p>}
         <div className="flex items-center gap-3 md:col-span-3"><Button type="submit">{tx('common.save')}</Button>{saved && <span role="status" className="text-sm text-ok">{tx('server-page.saved')}</span>}</div>
       </form></Card>
+      <ServerIconCard s={s} reload={reload} />
       <TagsCard s={s} reload={reload} />
       <EnvironmentCard s={s} disabled={!stopped} reload={reload} onError={onError} />
       <Card><form onSubmit={saveCrash} className="grid gap-4 md:grid-cols-4" aria-label={tx('server-page.crashRecovery')}>
@@ -394,7 +396,7 @@ export default function ServerPage() {
     <div className="space-y-6 pb-16 lg:pb-0">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div><Link href="/servers" className="text-xs text-muted hover:text-fg">{tx('server-page.servers')}</Link>
-          <div className="mt-1 flex items-center gap-3"><h1 className="text-xl font-semibold">{s.name}</h1><StateBadge state={s.state} /></div>
+          <div className="mt-1 flex items-center gap-3"><ServerIcon server={s} /><h1 className="text-xl font-semibold">{s.name}</h1><StateBadge state={s.state} /></div>
           {s.description && <p className="mt-1 text-sm text-muted">{s.description}</p>}</div>
         <div className="flex items-start gap-2">
         {can('servers.create') && <Button size="sm" variant="secondary" onClick={() => setCloning(true)}><Copy size={14} aria-hidden />{tx('server-page.clone')}</Button>}

@@ -2,6 +2,7 @@
 
 export * from './memory';
 export * from './appearance';
+export * from './icons';
 import type { CrashMemory, FlagPreset, HeapMode, MemoryPlan } from './memory';
 
 export const API_PREFIX = '/api/v1';
@@ -166,6 +167,8 @@ export interface ServerDto {
   heapMode: HeapMode; heapValue: number | null; flagPreset: FlagPreset;
   envVars: Record<string, string>;
   /** labels for finding and grouping servers */ tags: string[];
+  /** the icon and colour chosen for the server (null: automatic); iconSlot is the number automatic icons are picked by (see serverIcon) */
+  icon: string | null; iconColor: string | null; iconSlot: number;
   /** the Docker networks the server is attached to (names, for grouping) */ networks: { id: string; name: string }[];
   /** the command and environment the container really starts with (read-only view) */ launchCommand: string[]; launchEnv: Record<string, string>;
   /** a Java image with fontconfig and fonts: `supported` = the node's daemon can build it, `ok` = this container runs on it */

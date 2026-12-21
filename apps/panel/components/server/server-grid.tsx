@@ -10,6 +10,7 @@ import { Sparkline } from '@/components/sparkline';
 import { softwareName, softwareTitle, usagePercent } from '@/lib/servers';
 import { cn, formatBytes } from '@/lib/utils';
 import { useAuth } from '@/components/auth-provider';
+import { ServerIcon } from '@/components/icons';
 import { PowerButtons, StateBadge } from '@/components/server-ui';
 import { useT } from '@/components/appearance-provider';
 
@@ -63,7 +64,8 @@ function Row({ s, canReorder, reload, onError, selectable, selected, onToggle, f
             <button type="button" onClick={() => onFavorite(s.id, !favorites?.has(s.id))} aria-pressed={!!favorites?.has(s.id)} aria-label={favorites?.has(s.id) ? tx('server-grid.unpin', { name: s.name }) : tx('server-grid.pinTop', { name: s.name })} title={favorites?.has(s.id) ? tx('server-grid.unpin2') : tx('server-grid.pinTopYourList')}
               className={cn('shrink-0 rounded p-1 hover:bg-surface-2', favorites?.has(s.id) ? 'text-warn' : 'text-muted hover:text-fg')}><Star size={14} fill={favorites?.has(s.id) ? 'currentColor' : 'none'} aria-hidden /></button>
           )}
-          <Link href={`/servers/${s.id}`} className="block min-w-0 truncate font-medium hover:text-accent">{s.name}</Link>
+          <ServerIcon server={s} size="sm" />
+          <Link href={`/servers/${s.id}`} className="ml-1 block min-w-0 truncate font-medium hover:text-accent">{s.name}</Link>
         </div>
         {s.tags.length > 0 && <p className="mt-1 flex flex-wrap gap-1" aria-label={tx('server-grid.tags')}>{s.tags.map((t) => <span key={t} className="rounded-full bg-surface-2 px-2 py-0.5 text-[10px] text-muted">{t}</span>)}</p>}
         {s.description && <p className="mt-0.5 truncate text-xs text-muted" title={s.description}>{s.description}</p>}

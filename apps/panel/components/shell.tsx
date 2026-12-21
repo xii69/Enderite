@@ -2,11 +2,12 @@
 import { InstallBanner } from '@/components/install-app';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Bell, BellRing, Boxes, HeartPulse, Coffee, Copy, Database, Gem, HardDrive, Layers, ScrollText, LayoutDashboard, LogOut, Network, Server, Settings, Users } from 'lucide-react';
-import type { Permission } from '@enderite/shared';
+import { Gem, LogOut } from 'lucide-react';
+import type { Category, Permission } from '@enderite/shared';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { useAuth } from '@/components/auth-provider';
+import { CategoryGlyph } from '@/components/icons';
 import { CommandPalette } from '@/components/command-palette';
 import { ShortcutsDialog } from '@/components/shortcuts-dialog';
 import { GO_KEYS, GO_WINDOW_MS, interpretKey } from '@/lib/shortcuts';
@@ -17,27 +18,29 @@ import { cn } from '@/lib/utils';
 import { useT } from '@/components/appearance-provider';
 import type { MessageKey } from '@/lib/i18n';
 
-export interface NavItem { href: string; label: string; icon: typeof Server; any?: Permission[]; group: string }
+export interface NavItem { href: string; label: string; any?: Permission[]; group: string }
 /** The catalogue key of a page's name ("/" is the dashboard). */
 export const navKey = (href: string) => `nav.${href === '/' ? 'dashboard' : href.slice(1)}` as MessageKey;
+/** The category a page belongs to, for its icon. */
+export const categoryOf = (href: string) => (href === '/' ? 'dashboard' : href.slice(1)) as Category;
 export const groupKey = (group: string) => `nav.group.${group}` as MessageKey;
 
 export const NAV: NavItem[] = [
-  { href: '/', label: 'Dashboard', icon: LayoutDashboard, group: 'Servers' },
-  { href: '/servers', label: 'Servers', icon: Boxes, any: ['servers.view'], group: 'Servers' },
-  { href: '/templates', label: 'Templates', icon: Copy, any: ['servers.create', 'templates.manage'], group: 'Servers' },
-  { href: '/nodes', label: 'Nodes', icon: Server, any: ['nodes.view', 'nodes.manage'], group: 'Infrastructure' },
-  { href: '/storage', label: 'Storage', icon: HardDrive, any: ['nodes.view', 'nodes.manage'], group: 'Infrastructure' },
-  { href: '/java', label: 'Java', icon: Coffee, any: ['java.manage', 'servers.settings', 'servers.create'], group: 'Infrastructure' },
-  { href: '/networks', label: 'Networks', icon: Network, any: ['networks.manage'], group: 'Infrastructure' },
-  { href: '/databases', label: 'Databases', icon: Database, any: ['databases.manage', 'databases.query'], group: 'Data' },
-  { href: '/redis', label: 'Redis', icon: Layers, any: ['redis.manage', 'redis.query'], group: 'Data' },
-  { href: '/notifications', label: 'Notifications', icon: BellRing, any: ['servers.view', 'nodes.view', 'nodes.manage', 'alerts.manage'], group: 'Tools' },
-  { href: '/alerts', label: 'Alerts', icon: Bell, any: ['alerts.manage'], group: 'Tools' },
-  { href: '/admins', label: 'Admins', icon: Users, any: ['admins.manage'], group: 'Administration' },
-  { href: '/audit', label: 'Audit', icon: ScrollText, any: ['audit.view'], group: 'Administration' },
-  { href: '/health', label: 'Health', icon: HeartPulse, any: ['servers.view', 'nodes.view', 'nodes.manage'], group: 'Administration' },
-  { href: '/settings', label: 'Settings', icon: Settings, group: 'Administration' },
+  { href: '/', label: 'Dashboard', group: 'Servers' },
+  { href: '/servers', label: 'Servers', any: ['servers.view'], group: 'Servers' },
+  { href: '/templates', label: 'Templates', any: ['servers.create', 'templates.manage'], group: 'Servers' },
+  { href: '/nodes', label: 'Nodes', any: ['nodes.view', 'nodes.manage'], group: 'Infrastructure' },
+  { href: '/storage', label: 'Storage', any: ['nodes.view', 'nodes.manage'], group: 'Infrastructure' },
+  { href: '/java', label: 'Java', any: ['java.manage', 'servers.settings', 'servers.create'], group: 'Infrastructure' },
+  { href: '/networks', label: 'Networks', any: ['networks.manage'], group: 'Infrastructure' },
+  { href: '/databases', label: 'Databases', any: ['databases.manage', 'databases.query'], group: 'Data' },
+  { href: '/redis', label: 'Redis', any: ['redis.manage', 'redis.query'], group: 'Data' },
+  { href: '/notifications', label: 'Notifications', any: ['servers.view', 'nodes.view', 'nodes.manage', 'alerts.manage'], group: 'Tools' },
+  { href: '/alerts', label: 'Alerts', any: ['alerts.manage'], group: 'Tools' },
+  { href: '/admins', label: 'Admins', any: ['admins.manage'], group: 'Administration' },
+  { href: '/audit', label: 'Audit', any: ['audit.view'], group: 'Administration' },
+  { href: '/health', label: 'Health', any: ['servers.view', 'nodes.view', 'nodes.manage'], group: 'Administration' },
+  { href: '/settings', label: 'Settings', group: 'Administration' },
 ];
 
 /** Sidebar on large screens, compact top bar plus a scrollable bottom tab bar on phones. */
@@ -80,12 +83,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </button>
         <button type="button" onClick={() => setHelp(true)} className="mt-1 flex items-center gap-2 rounded-md px-2.5 py-1 text-xs text-muted hover:bg-surface-2 hover:text-fg" aria-label={t('shell.shortcuts')}><span>{t('shell.shortcuts')}</span><kbd className="ml-auto rounded border border-border px-1 text-[10px]">?</kbd></button>
         <nav aria-label={t('shell.main')} className="mt-3 flex flex-1 flex-col gap-0.5 overflow-y-auto">
-          {items.map(({ href, icon: Icon, group }, i) => (
+          {items.map(({ href, group }, i) => (
             <Fragment key={href}>
               {i > 0 && items[i - 1]!.group !== group && <p className="mt-3 px-2.5 pb-0.5 text-[10px] font-medium uppercase tracking-wider text-muted/70" aria-hidden>{t(groupKey(group))}</p>}
               <Link href={href} aria-current={isActive(href) ? 'page' : undefined}
                 className={cn('flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors', isActive(href) ? 'bg-surface-2 text-fg' : 'text-muted hover:bg-surface-2 hover:text-fg')}>
-                <Icon size={16} aria-hidden /><span>{t(navKey(href))}</span>
+                <CategoryGlyph category={categoryOf(href)} /><span>{t(navKey(href))}</span>
               </Link>
             </Fragment>
           ))}

@@ -46,6 +46,8 @@ model Admin {
   theme            String?
   /// The section of a server's page that opens first (null: Overview).
   defaultTab       String?
+  /// Icons and colours chosen for the sidebar's categories, only the ones that differ from the default (see CategoryIcons in the shared package).
+  categoryIcons    Json     @default("{}")
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
@@ -259,6 +261,11 @@ model Server {
   flagPreset     String       @default("NONE")
   /// Extra environment variables of the server process (validated: no code-injection variables)
   tags           String[] @default([])
+  /// Icon and colour of the server in the panel (null: automatic). See @enderite/shared icons.
+  icon           String?
+  iconColor      String?
+  /// Counts up with every server; automatic icons are picked by it so that they differ
+  iconSlot       Int          @default(autoincrement())
   envVars        Json         @default("{}")
   jvmFlags       String[]     @default([])
   state          PowerState   @default(OFFLINE)

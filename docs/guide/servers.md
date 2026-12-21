@@ -47,6 +47,12 @@ Type a command, press **Run**, read the output and the exit code. Each command r
 
 A server opens on its **Overview** unless you choose otherwise: **Settings → Section a server opens on** (for example **Console**). It applies to your account only; see [Language and themes](appearance.md#the-section-a-server-opens-on).
 
+## A server's icon
+
+Every server has an icon and a colour, shown next to its name in the server list, the dashboard, the quick search and on its own page. Until you choose, the icon comes from the name or kind of server (a house for a lobby, swords for PvP, a network for a proxy) and each new server gets the next colour in line.
+
+Change it under the server's **Settings → Icon**. Named colours follow the [theme](appearance.md#icons); a custom colour stays the same. The icon belongs to the server, so every administrator sees it. It is separate from the picture players see in the game's server list.
+
 ## The server list
 
 **Servers** shows one row per server with its status, software and version, node, address (with a copy button), CPU, memory and disk use, and power buttons.

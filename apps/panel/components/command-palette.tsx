@@ -1,12 +1,13 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search } from 'lucide-react';
-import type { Paginated, ServerDto } from '@enderite/shared';
+import { Plus, Search } from 'lucide-react';
+import { categoryIcon, serverIcon, type Paginated, type ServerDto } from '@enderite/shared';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/auth-provider';
-import { NAV, navKey } from '@/components/shell';
-import { useT } from '@/components/appearance-provider';
+import { Glyph } from '@/components/icons';
+import { categoryOf, NAV, navKey } from '@/components/shell';
+import { useAppearance, useT } from '@/components/appearance-provider';
 import { rankItems, type PaletteItem } from '@/lib/palette';
 import { softwareTitle } from '@/lib/servers';
 import { cn } from '@/lib/utils';
@@ -18,6 +19,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const router = useRouter();
   const { can } = useAuth();
   const { t } = useT();
+  const icons = useAppearance().account?.categoryIcons;
   const [q, setQ] = useState('');
   const [servers, setServers] = useState<ServerDto[]>([]);
   const [at, setAt] = useState(0);
@@ -32,16 +34,16 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   }, [open, seeServers]);
 
   const items = useMemo<PaletteItem[]>(() => {
-    const pages: PaletteItem[] = NAV.filter((n) => !n.any || can(...n.any)).map((n) => ({ id: `nav:${n.href}`, label: t(navKey(n.href)), keywords: n.label, group: 'Go to', href: n.href }));
+    const pages: PaletteItem[] = NAV.filter((n) => !n.any || can(...n.any)).map((n) => ({ id: `nav:${n.href}`, label: t(navKey(n.href)), keywords: n.label, group: 'Go to', href: n.href, glyph: categoryIcon(categoryOf(n.href), icons) }));
     const actions: PaletteItem[] = can('servers.create') ? [{ id: 'act:new', label: t('palette.newServer'), group: 'Actions', keywords: 'create add', href: '/servers/new' }] : [];
-    const list: PaletteItem[] = servers.map((s) => ({ id: `srv:${s.id}`, label: s.name, hint: `${softwareTitle(s)} · ${s.state.toLowerCase()}${s.tags.length ? ` · ${s.tags.join(' ')}` : ''}`, group: 'Servers', href: `/servers/${s.id}` }));
+    const list: PaletteItem[] = servers.map((s) => ({ id: `srv:${s.id}`, label: s.name, hint: `${softwareTitle(s)} · ${s.state.toLowerCase()}${s.tags.length ? ` · ${s.tags.join(' ')}` : ''}`, group: 'Servers', href: `/servers/${s.id}`, glyph: serverIcon(s) }));
     const tabs: PaletteItem[] = servers.flatMap((s) => [
-      ...(can('servers.console') ? [{ id: `srv:${s.id}:Console`, label: t('palette.consoleOf', { name: s.name }), group: 'Servers' as const, keywords: 'logs terminal command', href: `/servers/${s.id}?tab=Console` }] : []),
-      ...(can('servers.files') ? [{ id: `srv:${s.id}:Files`, label: t('palette.filesOf', { name: s.name }), group: 'Servers' as const, keywords: 'folder upload', href: `/servers/${s.id}?tab=Files` }] : []),
-      { id: `srv:${s.id}:Monitoring`, label: t('palette.monitoringOf', { name: s.name }), group: 'Servers' as const, keywords: 'cpu memory tps disk', href: `/servers/${s.id}?tab=Monitoring` },
+      ...(can('servers.console') ? [{ id: `srv:${s.id}:Console`, label: t('palette.consoleOf', { name: s.name }), group: 'Servers' as const, keywords: 'logs terminal command', href: `/servers/${s.id}?tab=Console`, glyph: serverIcon(s) }] : []),
+      ...(can('servers.files') ? [{ id: `srv:${s.id}:Files`, label: t('palette.filesOf', { name: s.name }), group: 'Servers' as const, keywords: 'folder upload', href: `/servers/${s.id}?tab=Files`, glyph: serverIcon(s) }] : []),
+      { id: `srv:${s.id}:Monitoring`, label: t('palette.monitoringOf', { name: s.name }), group: 'Servers' as const, keywords: 'cpu memory tps disk', href: `/servers/${s.id}?tab=Monitoring`, glyph: serverIcon(s) },
     ]);
     return [...pages, ...actions, ...list, ...tabs];
-  }, [servers, can, t]);
+  }, [servers, can, t, icons]);
 
   const shown = useMemo(() => rankItems(items, q), [items, q]);
   useEffect(() => { setAt(0); }, [q]);
@@ -69,7 +71,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
           {shown.map((it, i) => (
             <li key={it.id} id={`pal-${i}`} role="option" aria-selected={i === at} onMouseMove={() => setAt(i)} onClick={() => go(it)}
               className={cn('flex cursor-pointer items-center justify-between gap-3 rounded-md px-3 py-2 text-sm', i === at ? 'bg-surface-2 text-fg' : 'text-muted')}>
-              <span className="min-w-0 truncate"><span className="text-fg">{it.label}</span>{it.hint && <span className="ml-2 text-xs text-muted">{it.hint}</span>}</span>
+              <span className="flex min-w-0 items-center gap-2.5">{it.glyph ? <Glyph value={it.glyph} /> : <Plus size={16} aria-hidden className="shrink-0" />}<span className="min-w-0 truncate"><span className="text-fg">{it.label}</span>{it.hint && <span className="ml-2 text-xs text-muted">{it.hint}</span>}</span></span>
               <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted">{t(GROUP_KEY[it.group])}</span>
             </li>
           ))}

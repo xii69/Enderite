@@ -103,7 +103,7 @@ export class ServersService {
       id: s.id, name: s.name, description: s.description, software: s.software, mcVersion: s.mcVersion, buildId: s.buildId,
       javaRuntimeId: s.javaRuntimeId, javaRuntime: s.javaRuntime && { id: s.javaRuntime.id, name: s.javaRuntime.name, major: s.javaRuntime.major, version: s.javaRuntime.version }, jarFileName: s.jarFileName, programArgs: s.programArgs, readyPattern: s.readyPattern, readyPatternSupported: (s.node.daemonProtocol ?? 0) >= PROTOCOL_READY,
       javaVersion: s.javaVersion, javaImage: s.javaImage, memoryMb: s.memoryMb, cpuPercent: s.cpuPercent, diskMb: s.diskMb, swapMb: s.swapMb, jvmFlags: s.jvmFlags,
-      envVars: (s.envVars ?? {}) as Record<string, string>, tags: s.tags ?? [], networks: (s.networks ?? []).map((n) => ({ id: n.networkId, name: n.network.name })),
+      envVars: (s.envVars ?? {}) as Record<string, string>, tags: s.tags ?? [], icon: s.icon, iconColor: s.iconColor, iconSlot: s.iconSlot, networks: (s.networks ?? []).map((n) => ({ id: n.networkId, name: n.network.name })),
       launchCommand: this.buildSpec(s, s.node, [], []).cmd, launchEnv: this.envOf(s),
       fonts: { supported: (s.node.daemonProtocol ?? 0) >= PROTOCOL_FONTS, ok: s.container?.fontsOk ?? null, note: s.container?.fontsNote ?? null },
       daemonProtocol: s.node.daemonProtocol,
@@ -540,7 +540,7 @@ export class ServersService {
       const e = memoryError({ software: s.software, memoryMb: dto.memoryMb ?? s.memoryMb, heapMode, heapValue, flagPreset: dto.flagPreset ?? s.flagPreset, jvmFlags: [] });
       if (e) throw new BadRequestException(e);
     }
-    const data: Prisma.ServerUpdateInput = { name: dto.name, description: dto.description, memoryMb: dto.memoryMb, cpuPercent: dto.cpuPercent, diskMb: dto.diskMb, swapMb: dto.swapMb, jvmFlags: dto.jvmFlags, programArgs: dto.programArgs, flagPreset: dto.flagPreset, envVars: dto.envVars, tags, readyPattern };
+    const data: Prisma.ServerUpdateInput = { name: dto.name, description: dto.description, memoryMb: dto.memoryMb, cpuPercent: dto.cpuPercent, diskMb: dto.diskMb, swapMb: dto.swapMb, jvmFlags: dto.jvmFlags, programArgs: dto.programArgs, flagPreset: dto.flagPreset, envVars: dto.envVars, tags, readyPattern, icon: dto.icon, iconColor: dto.iconColor };
     if (dto.heapMode !== undefined || dto.heapValue !== undefined) { data.heapMode = heapMode; data.heapValue = heapValue; }
     const versionChanged = dto.mcVersion !== undefined && dto.mcVersion !== s.mcVersion;
     if (versionChanged) data.mcVersion = dto.mcVersion;

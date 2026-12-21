@@ -1,12 +1,12 @@
 'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { languageInfo } from '@enderite/shared';
+import { languageInfo, type CategoryIcons } from '@enderite/shared';
 import { api } from '@/lib/api';
 import { applyTheme, chooseLanguage, chooseTheme, LANG_KEY, THEME_KEY } from '@/lib/display';
 import { setActiveLocale, translate, translatePlural, type MessageKey, type Vars } from '@/lib/i18n';
 
 export interface SiteAppearance { defaultLanguage: string; defaultTheme: string }
-export interface AccountAppearance { language: string | null; theme: string | null; defaultTab: string | null }
+export interface AccountAppearance { language: string | null; theme: string | null; defaultTab: string | null; categoryIcons: CategoryIcons }
 type Patch = Partial<AccountAppearance>;
 
 interface Ctx {
