@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -51,7 +53,17 @@ type FileContent struct {
 	Modified string `json:"modified"`
 	Binary   bool   `json:"binary"` // not valid UTF-8 text: content is omitted
 	Content  string `json:"content"`
+	// SHA256 of the whole file; empty when only a part was read
+	SHA256 string `json:"sha256,omitempty"`
+	// Set when a part was asked for: where it really starts and how long it is in bytes (whole characters only), and where the
+	// next part starts (nil at the end of the file).
+	Offset     *int64 `json:"offset,omitempty"`
+	Length     *int64 `json:"length,omitempty"`
+	NextOffset *int64 `json:"nextOffset,omitempty"`
 }
+
+// ErrChanged: the file is not the version the caller expected to replace.
+var ErrChanged = fmt.Errorf("%w: the file has changed since it was read (its sha256 is different). Read it again before saving", ErrConflict)
 
 // CleanPath normalises a user-supplied path to a root-relative one ("." is the server directory itself).
 func CleanPath(p string) (string, error) {
@@ -189,27 +201,12 @@ func (m *Manager) ListFiles(id, rel string) ([]FileEntry, error) {
 }
 
 func (m *Manager) ReadFile(id, rel string) (*FileContent, error) {
-	rel, err := CleanPath(rel)
+	f, st, err := m.OpenDownload(id, rel)
 	if err != nil {
 		return nil, err
-	}
-	root, err := m.openRoot(id)
-	if err != nil {
-		return nil, err
-	}
-	defer root.Close()
-	f, err := openRegular(root, rel)
-	if err != nil {
-		return nil, wrapFS(err)
 	}
 	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("%w: not a regular file", ErrInvalidPath)
-	}
+	rel, _ = CleanPath(rel)
 	if st.Size() > MaxEditBytes {
 		return nil, fmt.Errorf("%w: %d bytes exceeds the %d byte editor limit; download it instead", ErrTooLarge, st.Size(), MaxEditBytes)
 	}
@@ -217,7 +214,59 @@ func (m *Manager) ReadFile(id, rel string) (*FileContent, error) {
 	if err != nil {
 		return nil, err
 	}
-	fc := &FileContent{Path: rel, Size: int64(len(b)), Modified: st.ModTime().UTC().Format(time.RFC3339)}
+	fc := &FileContent{Path: rel, Size: int64(len(b)), Modified: st.ModTime().UTC().Format(time.RFC3339), SHA256: hexSum(b)}
+	if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
+		fc.Binary = true
+		return fc, nil
+	}
+	fc.Content = string(b)
+	return fc, nil
+}
+
+func hexSum(b []byte) string {
+	s := sha256.Sum256(b)
+	return hex.EncodeToString(s[:])
+}
+
+// ReadFilePart reads up to length bytes from offset, for files of any size. Both ends are moved to whole characters: a character
+// that does not fit at the end is left for the next part.
+func (m *Manager) ReadFilePart(id, rel string, offset, length int64) (*FileContent, error) {
+	if offset < 0 || length < utf8.UTFMax || length > MaxEditBytes {
+		return nil, fmt.Errorf("%w: offset must be 0 or more and length %d to %d", ErrInvalidPath, utf8.UTFMax, MaxEditBytes)
+	}
+	f, st, err := m.OpenDownload(id, rel)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	rel, _ = CleanPath(rel)
+	b := make([]byte, length)
+	n, err := f.ReadAt(b, offset)
+	if err != nil && err != io.EOF {
+		return nil, err
+	}
+	b = b[:n]
+	atEnd := offset+int64(n) >= st.Size()
+	for i := 0; offset > 0 && i < utf8.UTFMax-1 && len(b) > 0 && !utf8.RuneStart(b[0]); i++ {
+		b = b[1:]
+		offset++
+	}
+	if !atEnd {
+		for i := 1; i < utf8.UTFMax && i < len(b); i++ {
+			if utf8.RuneStart(b[len(b)-i]) {
+				if !utf8.FullRune(b[len(b)-i:]) {
+					b = b[:len(b)-i]
+				}
+				break
+			}
+		}
+	}
+	size := int64(len(b))
+	fc := &FileContent{Path: rel, Size: st.Size(), Modified: st.ModTime().UTC().Format(time.RFC3339), Offset: &offset, Length: &size}
+	if !atEnd {
+		next := offset + size
+		fc.NextOffset = &next
+	}
 	if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
 		fc.Binary = true
 		return fc, nil
@@ -265,6 +314,26 @@ func tmpName() string {
 // writeAtomic streams src into a temp file next to dest and renames it into place. check runs after the data is
 // written and before the rename (used to verify upload hashes).
 func (m *Manager) writeAtomic(root *os.Root, rel string, src io.Reader, limit int64, check func() error) (int64, error) {
+	return m.writeAtomicThen(root, rel, src, limit, check, nil)
+}
+
+func (m *Manager) writeLock(root *os.Root) *sync.Mutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.writes == nil {
+		m.writes = map[string]*sync.Mutex{}
+	}
+	l := m.writes[root.Name()]
+	if l == nil {
+		l = &sync.Mutex{}
+		m.writes[root.Name()] = l
+	}
+	return l
+}
+
+// writeAtomicThen is writeAtomic with a last step, run once the new data is complete on disk and just before it takes the old
+// file's place. One write per server is in that step at a time, so two callers cannot both find the version they expected.
+func (m *Manager) writeAtomicThen(root *os.Root, rel string, src io.Reader, limit int64, check, last func() error) (int64, error) {
 	dir, base := path.Split(rel)
 	dir = path.Clean(dir)
 	if !validName(base) {
@@ -311,6 +380,15 @@ func (m *Manager) writeAtomic(root *os.Root, rel string, src io.Reader, limit in
 		_ = root.Remove(tmp)
 		return 0, err
 	}
+	l := m.writeLock(root)
+	l.Lock()
+	defer l.Unlock()
+	if last != nil {
+		if err := last(); err != nil {
+			_ = root.Remove(tmp)
+			return 0, err
+		}
+	}
 	if err := syscall.Renameat(int(dfd.Fd()), path.Base(tmp), int(dfd.Fd()), base); err != nil {
 		_ = root.Remove(tmp)
 		return 0, wrapFS(err)
@@ -319,6 +397,31 @@ func (m *Manager) writeAtomic(root *os.Root, rel string, src io.Reader, limit in
 }
 
 func (m *Manager) WriteFile(id, rel string, content []byte) (int64, error) {
+	return m.WriteFileIf(id, rel, content, "")
+}
+
+// sha256Of hashes the file that is there now; "" when there is none.
+func sha256Of(root *os.Root, rel string) (string, error) {
+	f, err := openRegular(root, rel)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", wrapFS(err)
+	}
+	defer f.Close()
+	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: not a regular file", ErrInvalidPath)
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// WriteFileIf saves a text file. With expected, only when the file there now has that sha256; otherwise it returns ErrChanged.
+func (m *Manager) WriteFileIf(id, rel string, content []byte, expected string) (int64, error) {
 	rel, err := CleanPath(rel)
 	if err != nil {
 		return 0, err
@@ -334,24 +437,40 @@ func (m *Manager) WriteFile(id, rel string, content []byte) (int64, error) {
 		return 0, err
 	}
 	defer root.Close()
-	return m.writeAtomic(root, rel, bytes.NewReader(content), MaxEditBytes, nil)
+	var last func() error
+	if expected != "" {
+		last = func() error {
+			have, err := sha256Of(root, rel)
+			if err == nil && have != expected {
+				err = ErrChanged
+			}
+			return err
+		}
+	}
+	return m.writeAtomicThen(root, rel, bytes.NewReader(content), MaxEditBytes, nil, last)
 }
 
 // UploadFile stores a streamed upload; body.Check() verifies the declared hash after the bytes were read.
+// With a copy id (keep), a file it replaces is kept first.
 func (m *Manager) UploadFile(id, rel string, body interface {
 	io.Reader
 	Check() error
-}) (int64, error) {
+}, keep string) (int64, KeptCopy, error) {
 	rel, err := CleanPath(rel)
 	if err != nil {
-		return 0, err
+		return 0, KeptCopy{}, err
+	}
+	k, err := m.newKeeper(id, keep, "upload")
+	if err != nil {
+		return 0, KeptCopy{}, err
 	}
 	root, err := m.openRoot(id)
 	if err != nil {
-		return 0, err
+		return 0, KeptCopy{}, err
 	}
 	defer root.Close()
-	return m.writeAtomic(root, rel, body, MaxFileUpload, body.Check)
+	n, err := m.writeAtomicThen(root, rel, body, MaxFileUpload, body.Check, func() error { k.keepFile(root, rel); return nil })
+	return n, k.finish(), err
 }
 
 func (m *Manager) Mkdir(id, rel string) error {
@@ -417,24 +536,31 @@ func removeAll(root *os.Root, rel string, depth int) error {
 	return root.Remove(rel)
 }
 
-func (m *Manager) DeleteFile(id, rel string) error {
+// DeleteFile removes a file or folder. With a copy id (keep), it is kept first (see filecopies.go).
+func (m *Manager) DeleteFile(id, rel, keep string) (KeptCopy, error) {
 	rel, err := CleanPath(rel)
 	if err != nil {
-		return err
+		return KeptCopy{}, err
 	}
 	if rel == "." {
-		return fmt.Errorf("%w: refusing to delete the server directory itself", ErrInvalidPath)
+		return KeptCopy{}, fmt.Errorf("%w: refusing to delete the server directory itself", ErrInvalidPath)
+	}
+	k, err := m.newKeeper(id, keep, "delete")
+	if err != nil {
+		return KeptCopy{}, err
 	}
 	root, err := m.openRoot(id)
 	if err != nil {
-		return err
+		return KeptCopy{}, err
 	}
 	defer root.Close()
+	k.keepTree(root, rel)
+	kept := k.finish()
 	if err := wrapFS(removeAll(root, rel, 0)); err != nil {
-		return err
+		return kept, err
 	}
 	m.trimSoon(id)
-	return nil
+	return kept, nil
 }
 
 // trimDelay: deletions usually come in bursts (several files or folders in a row), so the trim waits for a quiet moment.

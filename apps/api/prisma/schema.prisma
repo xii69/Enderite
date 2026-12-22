@@ -89,6 +89,16 @@ model ApiToken {
   prefix     String
   tokenHash  String    @unique
   scopes     String[]
+  /// false: only what is in `permissions` (never more than the administrator has)
+  allPermissions Boolean @default(true)
+  permissions    String[] @default([])
+  /// false: only the servers in `serverIds` (never more than the administrator has)
+  allServers     Boolean @default(true)
+  serverIds      String[] @default([])
+  /// refuses everything that changes something or returns a password
+  readOnly       Boolean @default(false)
+  /// addresses and ranges the key works from; empty: anywhere
+  allowedIps     String[] @default([])
   lastUsedAt DateTime?
   expiresAt  DateTime?
   revokedAt  DateTime?
@@ -109,11 +119,15 @@ model AuditLog {
   userAgent  String?
   metadata   Json?
   success    Boolean  @default(true)
+  /// the API key that did it, with its name at that moment (null: a person in the panel, or Enderite itself)
+  tokenId    String?
+  tokenName  String?
   createdAt  DateTime @default(now())
 
   admin Admin? @relation(fields: [adminId], references: [id], onDelete: SetNull)
 
   @@index([createdAt])
+  @@index([tokenId])
   @@index([action])
   @@index([targetType, targetId])
 }
@@ -654,6 +668,9 @@ model ScheduledTask {
   lastError  String?
   nextRunAt  DateTime?
   createdAt  DateTime   @default(now())
+  /// who last saved it, and the API key they used (null: saved before Enderite recorded this). Not relations: see the migration
+  savedById      String?
+  savedByTokenId String?
 
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 

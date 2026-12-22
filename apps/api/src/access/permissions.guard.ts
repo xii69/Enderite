@@ -2,7 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@
 import { Reflector } from '@nestjs/core';
 import { ALLOW_PARTIAL_MFA, AuthedRequest, IS_PUBLIC } from '../common/http';
 import { AccessService } from './access.service';
-import { requirementFor } from './route-permissions';
+import { keyRefusal, ruleFor } from './route-permissions';
 
 /** Runs after AuthGuard. Looks the route up in route-permissions.ts; unknown routes are owner-only. */
 @Injectable()
@@ -14,13 +14,16 @@ export class PermissionsGuard implements CanActivate {
     if (this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, targets)) return true;
     const req = ctx.switchToHttp().getRequest<AuthedRequest & { route?: { path?: string } }>();
     if (!req.auth) return true; // AuthGuard has already refused unauthenticated requests
-    const acc = await this.access.load(req.auth.adminId);
+    const acc = await this.access.load(req.auth.adminId, req.auth.key ?? null);
     if (!acc) throw new ForbiddenException('This account is disabled');
     req.access = acc;
     if (this.reflector.getAllAndOverride<boolean>(ALLOW_PARTIAL_MFA, targets)) return true;
 
     const path = (req.route?.path ?? '').replace(/^\/api\/v1/, '').replace(/\/+$/, '') || '/';
-    const need = requirementFor(req.method, path);
+    const rule = ruleFor(req.method, path);
+    const refusal = acc.key && keyRefusal(rule, acc.key);
+    if (refusal) throw new ForbiddenException(refusal);
+    const need = rule.need;
     if (need === 'any') return true;
     if (need === 'owner') { if (acc.isOwner) return true; throw new ForbiddenException('Only the owner can do that'); }
     if (!this.access.has(acc, need.perms)) throw new ForbiddenException('You do not have permission to do that');

@@ -3,11 +3,11 @@ import { ApiBearerAuth, ApiConsumes, ApiCookieAuth, ApiOperation, ApiTags } from
 import type { Request } from 'express';
 import { AuthContext, AuthedRequest, CurrentAuth } from '../common/http';
 import { AccessService } from '../access/access.service';
-import { ServersService } from './servers.service';
+import { forViewer, ServersService } from './servers.service';
 import { CloneService } from './clone.service';
 import { CreateServerDto, InstallDto, PowerDto, ServerListQuery, CloneServerDto, QuickCommandsDto, ServerOrderDto, ServerViewsDto, TransferDto, UpdateServerDto } from './servers.dto';
 import { TransferService } from './transfer.service';
-import { ArchiveDto, CommandDto, ExtractDto, ImportNameDto, MetricsQuery, MkdirDto, MoveCopyDto, PathQuery, PathsDto, RenameDto, SearchQuery, ShellDto, WriteFileDto } from './files.dto';
+import { ArchiveDto, CommandDto, ExtractDto, GrepQuery, LogFileQuery, LogTailQuery, ReadFileQuery, RestoreCopyDto, ImportNameDto, MetricsQuery, MkdirDto, MoveCopyDto, PathQuery, PathsDto, RenameDto, SearchQuery, ShellDto, WriteFileDto } from './files.dto';
 import { FilesService } from './files.service';
 import { ShellService } from './shell.service';
 import { ServerMetricsService } from './servers.metrics';
@@ -20,7 +20,13 @@ import { Put, Res } from '@nestjs/common';
 export class ServersController {
   constructor(private readonly clones: CloneService, private readonly servers: ServersService, private readonly files: FilesService, private readonly metrics: ServerMetricsService, private readonly backups: BackupsService, private readonly access: AccessService, private readonly transfers: TransferService, private readonly shell: ShellService) {}
 
-  @Get() async list(@Query() q: ServerListQuery, @Req() req: AuthedRequest) { return this.servers.list(q, await this.access.visibleServerIds(req.access!), req.access!.adminId); }
+  /** What this caller may see of a server (see forViewer). */
+  private view<T extends Parameters<typeof forViewer>[0]>(req: AuthedRequest, dto: T): T { return forViewer(dto, this.access.has(req.access!, ['servers.settings'])); }
+
+  @Get() async list(@Query() q: ServerListQuery, @Req() req: AuthedRequest) {
+    const r = await this.servers.list(q, await this.access.visibleServerIds(req.access!), req.access!.adminId);
+    return { ...r, items: r.items.map((s) => this.view(req, s)) };
+  }
 
   @Put('order') @ApiOperation({ summary: 'Save your own order of the server list (complete list of server ids, first = top). Other administrators keep their own order.' })
   async saveOrder(@Body() dto: ServerOrderDto, @Req() req: AuthedRequest) { return this.servers.saveOrder(req.access!.adminId, dto.ids, await this.access.visibleServerIds(req.access!)); }
@@ -50,12 +56,13 @@ export class ServersController {
   cloneName(@Param('id', ParseUUIDPipe) id: string) { return this.clones.defaultName(id); }
 
   @Post(':id/clone') @ApiOperation({ summary: 'Create a new server with the settings of this one. Files (worlds, plugins, configs) are not copied.' })
-  clone(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CloneServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.clones.clone(id, dto, a.adminId, req.ip ?? null); }
+  async clone(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CloneServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.view(req, await this.clones.clone(id, dto, a.adminId, req.ip ?? null)); }
 
   @Post() @ApiOperation({ summary: 'Create a server (wizard). Installation starts immediately and runs in the background.' })
-  create(@Body() dto: CreateServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.servers.create(dto, a.adminId, req.ip ?? null); }
+  async create(@Body() dto: CreateServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.view(req, await this.servers.create(dto, a.adminId, req.ip ?? null)); }
 
-  @Get(':id') get(@Param('id', ParseUUIDPipe) id: string) { return this.servers.get(id); }
+  @Get(':id') @ApiOperation({ summary: 'One server. Environment variables, JVM flags, program arguments and the start command are only filled in for callers with servers.settings (otherwise startSettingsHidden is true).' })
+  async get(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) { return this.view(req, await this.servers.get(id)); }
 
   @Patch(':id') update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) {
     return this.servers.update(id, dto, a.adminId, req.ip ?? null);
@@ -105,7 +112,15 @@ export class ServersController {
 
   // ── console ──
   @Post(':id/command') @HttpCode(200) @ApiOperation({ summary: 'Send one line to the running server console (also available over the console WebSocket).' })
-  command(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CommandDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.servers.sendCommand(id, dto.command, a.adminId, req.ip ?? null); }
+  command(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CommandDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.servers.sendCommand(id, dto.command, a.adminId, req.ip ?? null, dto.waitMs); }
+
+  // ── logs ──
+  @Get(':id/logs') @ApiOperation({ summary: 'The newest console lines (also of a stopped server).' })
+  logs(@Param('id', ParseUUIDPipe) id: string, @Query() q: LogTailQuery) { return this.servers.logTail(id, q.tail ?? 500); }
+  @Get(':id/logs/files') @ApiOperation({ summary: 'The log files in the server\'s logs folder, newest first.' })
+  logFiles(@Param('id', ParseUUIDPipe) id: string) { return this.files.logFiles(id); }
+  @Get(':id/logs/files/:name') @ApiOperation({ summary: 'A part of a log file, by line numbers and/or time of day. Reads .gz files too (at most 64 MiB unpacked). nextLine is the fromLine that continues; incomplete says why the rest could not be read.' })
+  logFile(@Param('id', ParseUUIDPipe) id: string, @Param('name') name: string, @Query() q: LogFileQuery) { return this.files.logFile(id, name, q); }
 
   // ── monitoring ──
   @Get(':id/metrics') @ApiOperation({ summary: 'Resource history of the container (CPU, memory, network rates, disk), downsampled.' })
@@ -114,25 +129,35 @@ export class ServersController {
   // ── files ──
   @Get(':id/files') @ApiOperation({ summary: 'List a directory inside the server data directory.' })
   listFiles(@Param('id', ParseUUIDPipe) id: string, @Query() q: PathQuery) { return this.files.list(id, q.path); }
-  @Get(':id/files/content') @ApiOperation({ summary: 'Read a text file (max 2 MiB; binary files report binary=true without content).' })
-  readFile(@Param('id', ParseUUIDPipe) id: string, @Query() q: PathQuery) { return this.files.read(id, q.path); }
-  @Put(':id/files/content') @ApiOperation({ summary: 'Write a text file atomically.' })
-  writeFile(@Param('id', ParseUUIDPipe) id: string, @Query() q: PathQuery, @Body() dto: WriteFileDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.write(id, q.path, dto.content, a.adminId, req.ip ?? null); }
+  @Get(':id/files/content') @ApiOperation({ summary: 'Read a text file with its sha256 (max 2 MiB; binary files report binary=true without content). With offset or length: a part of a file of any size.' })
+  readFile(@Param('id', ParseUUIDPipe) id: string, @Query() q: ReadFileQuery) { return q.offset === undefined && q.length === undefined ? this.files.read(id, q.path) : this.files.readPart(id, q.path, q.offset, q.length); }
+  @Put(':id/files/content') @ApiOperation({ summary: 'Write a text file atomically. With expectedSha256 the answer is 409 when the file is no longer the version you read.' })
+  writeFile(@Param('id', ParseUUIDPipe) id: string, @Query() q: PathQuery, @Body() dto: WriteFileDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.write(id, q.path, dto.content, a.adminId, req.ip ?? null, dto.expectedSha256); }
   @Post(':id/files/mkdir') @HttpCode(200)
   mkdir(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MkdirDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.mkdir(id, dto.path, a.adminId, req.ip ?? null); }
   @Post(':id/files/rename') @HttpCode(200)
   rename(@Param('id', ParseUUIDPipe) id: string, @Body() dto: RenameDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.rename(id, dto.from, dto.to, a.adminId, req.ip ?? null); }
-  @Delete(':id/files') @ApiOperation({ summary: 'Delete a file or directory (recursively). The server directory itself cannot be deleted.' })
+  @Delete(':id/files') @ApiOperation({ summary: 'Delete a file or directory (recursively). A copy is kept first when it fits (see files/copies). The server directory itself cannot be deleted.' })
   deleteFile(@Param('id', ParseUUIDPipe) id: string, @Query() q: PathQuery, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.remove(id, q.path, a.adminId, req.ip ?? null); }
-  @Post(':id/files/upload') @ApiConsumes('application/octet-stream') @ApiOperation({ summary: 'Upload a file (raw body, Content-Length required, max 1 GiB). ?path= includes the file name.' })
+  @Post(':id/files/upload') @ApiConsumes('application/octet-stream') @ApiOperation({ summary: 'Upload a file (raw body, Content-Length required, max 1 GiB). ?path= includes the file name. A file it replaces is kept first (see files/copies).' })
   uploadFile(@Param('id', ParseUUIDPipe) id: string, @Query() q: PathQuery, @CurrentAuth() a: AuthContext, @Req() req: Request & AuthedRequest) { return this.files.upload(id, q.path, req, a.adminId, req.ip ?? null); }
   @Get(':id/files/search') @ApiOperation({ summary: 'Find files and folders by name below ?path= (default: the whole server). Bounded; "truncated" says when it stopped early.' })
   searchFiles(@Param('id', ParseUUIDPipe) id: string, @Query() q: SearchQuery) { return this.files.search(id, q.path, q.q); }
+  @Get(':id/files/grep') @ApiOperation({ summary: 'Find a text inside the text files below ?path=. Bounded in time (10 s), matches and file size (5 MiB); "stopped" says which limit ended it. Packed files are not searched.' })
+  grepFiles(@Param('id', ParseUUIDPipe) id: string, @Query() q: GrepQuery) { return this.files.grep(id, { ...q, ignoreCase: q.ignoreCase === 'true' }); }
+  @Get(':id/files/copies') @ApiOperation({ summary: 'Copies kept before an upload, unpacking, deletion or restore replaced or removed files, newest first. At most 256 MiB per action and 1 GiB per server, for 14 days; the oldest go first.' })
+  fileCopies(@Param('id', ParseUUIDPipe) id: string) { return this.files.copies(id); }
+  @Get(':id/files/copies/:copyId') @ApiOperation({ summary: 'The files in one copy.' })
+  fileCopy(@Param('id', ParseUUIDPipe) id: string, @Param('copyId', ParseUUIDPipe) copyId: string) { return this.files.copyDetail(id, copyId); }
+  @Post(':id/files/copies/:copyId/restore') @HttpCode(200) @ApiOperation({ summary: 'Put the files of a copy back where they were (all, or only paths).' })
+  restoreCopy(@Param('id', ParseUUIDPipe) id: string, @Param('copyId', ParseUUIDPipe) copyId: string, @Body() dto: RestoreCopyDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.restoreCopy(id, copyId, dto, a.adminId, req.ip ?? null); }
+  @Delete(':id/files/copies/:copyId') @ApiOperation({ summary: 'Delete a kept copy.' })
+  deleteCopy(@Param('id', ParseUUIDPipe) id: string, @Param('copyId', ParseUUIDPipe) copyId: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.deleteCopy(id, copyId, a.adminId, req.ip ?? null); }
   @Get(':id/files/versions') @ApiOperation({ summary: 'Earlier versions of a text file edited in the panel (newest first, at most 10).' })
   fileVersions(@Param('id', ParseUUIDPipe) id: string, @Query() q: PathQuery) { return this.files.versions(id, q.path); }
   @Get(':id/files/versions/:versionId') @ApiOperation({ summary: 'The text of one earlier version.' })
   fileVersion(@Param('id', ParseUUIDPipe) id: string, @Param('versionId', ParseUUIDPipe) versionId: string) { return this.files.version(id, versionId); }
-  @Post(':id/files/delete') @HttpCode(200) @ApiOperation({ summary: 'Delete several files/folders. Items that fail are listed; the rest are deleted.' })
+  @Post(':id/files/delete') @HttpCode(200) @ApiOperation({ summary: 'Delete several files/folders. Items that fail are listed; the rest are deleted. One copy of them is kept first when it fits (see files/copies).' })
   deleteMany(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PathsDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.removeMany(id, dto.paths, a.adminId, req.ip ?? null); }
   @Post(':id/files/move') @HttpCode(200) @ApiOperation({ summary: 'Move several items into a folder.' })
   moveMany(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveCopyDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.move(id, dto.paths, dto.dest, a.adminId, req.ip ?? null); }
@@ -140,7 +165,7 @@ export class ServersController {
   copyMany(@Param('id', ParseUUIDPipe) id: string, @Body() dto: MoveCopyDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.copy(id, dto.paths, dto.dest, a.adminId, req.ip ?? null); }
   @Post(':id/files/zip') @HttpCode(202) @ApiOperation({ summary: 'Create a .zip of the items on the server (job).' })
   zipMany(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ArchiveDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.zip(id, dto.paths, dto.dest, a.adminId, req.ip ?? null); }
-  @Post(':id/files/extract') @HttpCode(202) @ApiOperation({ summary: 'Unpack a .zip, .tar, .tar.gz or .tgz on the server (job). Entries that would leave the folder, links and special files are skipped.' })
+  @Post(':id/files/extract') @HttpCode(202) @ApiOperation({ summary: 'Unpack a .zip, .tar, .tar.gz or .tgz on the server (job). With overwrite, the files it replaces are kept first (see files/copies; the job result names the copy). Entries that would leave the folder, links and special files are skipped.' })
   extractArchive(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ExtractDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.files.extract(id, dto.path, dto.dest, dto.overwrite === true, a.adminId, req.ip ?? null, dto.strip === true); }
   @Post(':id/shell') @HttpCode(202) @ApiOperation({ summary: 'Java apps only: run one command in the server folder, in a throw-away sandbox container with the server\'s image and limits (works while the server is stopped; the command may use the network). Returns a job.' })
   shellStart(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ShellDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.shell.start(id, dto, a.adminId, req.ip ?? null); }

@@ -90,7 +90,7 @@ To change many servers at once, tick them on the **Servers** list for bulk start
 |---|---|
 | Your own password, two-factor authentication, signed-in browsers | **Settings** |
 | Add or remove an administrator, change their permissions, choose which servers they see | **Admins** ([Administrators and security](admins-and-security.md)) |
-| API tokens for scripts | **Settings → API tokens** (revoke one to stop it working at once) |
+| API tokens for scripts | **Settings → API tokens** (revoke one to stop it working at once; its limits cannot be edited, so make a new one). See [Using the API](api.md) |
 | Restrict the panel to certain addresses or countries | **Settings → Who can reach the panel** (owner only). If you lock yourself out: [Troubleshooting](troubleshooting.md#i-locked-myself-out-with-the-access-policy) |
 | Alerts to Discord, Telegram, email or a webhook | **Alerts** ([Alerts](alerts.md)) |
 

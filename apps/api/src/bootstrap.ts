@@ -10,6 +10,8 @@ import { IpPolicyService } from './access/ip-policy.service';
 import { API_VERSION } from './health/health.controller';
 import { PrismaService } from './prisma/prisma.service';
 import { CryptoService } from './common/crypto.service';
+import { requestContext } from './common/request-context';
+import { ApiKeysService } from './auth/api-keys.service';
 import { docsGate } from './auth/docs-gate';
 
 /** Shared by main.ts and the e2e tests so tests exercise the real pipeline. */
@@ -17,6 +19,7 @@ export function configureApp(app: INestApplication, env: Env) {
   (app as any).set?.('trust proxy', 'loopback');
   app.setGlobalPrefix(API_PREFIX.replace(/^\//, ''));
   app.use(app.get(IpPolicyService).middleware()); // first: a refused address gets nothing, not even a login page's API
+  app.use(requestContext());
   app.use(helmet());
   app.use(cookieParser());
   // The default 100 kB JSON limit applies everywhere except the editor's save route (files up to 2 MiB, JSON-escaped).
@@ -29,7 +32,7 @@ export function configureApp(app: INestApplication, env: Env) {
   app.useGlobalFilters(new AllExceptionsFilter());
 
   // the API description is for signed-in administrators only (registered before Swagger's own routes)
-  app.use(docsGate(app.get(PrismaService), app.get(CryptoService)));
+  app.use(docsGate(app.get(PrismaService), app.get(CryptoService), app.get(ApiKeysService)));
   const doc = SwaggerModule.createDocument(
     app,
     new DocumentBuilder()

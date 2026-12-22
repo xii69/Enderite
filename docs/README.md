@@ -43,6 +43,7 @@ Welcome! Enderite is a web panel for running Minecraft servers on your own machi
 |---|---|
 | [Installing](INSTALL.md) | use every installer option (Ubuntu and Debian) |
 | [Updating, backing up and uninstalling](guide/updating.md) | update safely, protect your install, update remote machines, remove Enderite |
+| [Using the API](guide/api.md) | make limited tokens for scripts and other programs, read logs, edit files safely |
 | [Configuration reference](guide/configuration.md) | find files, ports, services and environment variables |
 | [Changing things later](guide/changing-things.md) | change the address, HTTPS, ports, a server, accounts or a setting file, and know what cannot be changed |
 | [Reverse proxy](guide/reverse-proxy.md) | put Enderite behind nginx, Caddy or Traefik |

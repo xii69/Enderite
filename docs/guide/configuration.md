@@ -70,6 +70,7 @@ Optional settings you add yourself:
 | Variable | Default | Meaning |
 |---|---|---|
 | `SESSION_TTL_HOURS` | `168` (7 days) | How long a sign-in lasts at most. |
+| `API_KEY_RATE_PER_MINUTE` | `600` | How many requests one API token may make in a minute. `0` switches the limit off. |
 | `ENDERITE_METRICS_INTERVAL_MS` | `30000` | How often server charts are sampled. |
 | `ENDERITE_TRANSFER_DIR` | system temp directory | Scratch space for moving servers between nodes. Needs room for the largest server archive. |
 | `ENDERITE_JAVA_IMAGE_TEMPLATE` | `eclipse-temurin:{major}-jre` | Docker image used for stock Java versions. |
@@ -123,9 +124,9 @@ The daemon has `enderite-daemon enroll …` (see [Nodes](nodes.md)) and `enderit
 
 ## HTTP API
 
-Every action in the panel is available over a documented API. Create a token under **Settings → API tokens** and send it as `Authorization: Bearer end_…`.
+Every action in the panel is available over a documented API, except managing administrators, sign-ins and tokens. Create a token under **Settings → API tokens** and send it as `Authorization: Bearer end_…`. See [Using the API](api.md).
 The interactive description is served at `/api/docs` on your panel address, to signed-in administrators only (sign in to the panel first in the same browser, or send an API token as `Authorization: Bearer …`). Tokens cannot create other tokens or change credentials.
 
 ## Related
 
-[Installing](../INSTALL.md) · [Updating and backing up](updating.md) · [Reverse proxy](reverse-proxy.md)
+[Installing](../INSTALL.md) · [Updating and backing up](updating.md) · [Using the API](api.md) · [Reverse proxy](reverse-proxy.md)

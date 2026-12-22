@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createWriteStream, promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DaemonError, PROTOCOL_FILE_ARCHIVES, PROTOCOL_IMPORT } from '../nodes/daemon.client';
+import { DaemonError, PROTOCOL_FILE_ARCHIVES, PROTOCOL_IMPORT, PROTOCOL_REMOTE_FILES } from '../nodes/daemon.client';
 import { NodesService } from '../nodes/nodes.service';
 import { AuditService } from '../audit/audit.service';
 import { ServersService } from './servers.service';
@@ -14,7 +14,14 @@ import { ServersService } from './servers.service';
 export const MAX_FILE_UPLOAD = 1024 * 1024 * 1024;
 
 export interface FileEntryDto { name: string; type: 'file' | 'dir' | 'symlink' | 'other'; size: number; modified: string; mode: string }
-export interface FileContentDto { path: string; size: number; modified: string; binary: boolean; content: string }
+export interface FileContentDto { path: string; size: number; modified: string; binary: boolean; content: string; /** of the whole file; absent for a part, or when the node's daemon is too old */ sha256?: string; offset?: number; length?: number; nextOffset?: number }
+
+/** A copy kept on the node before files were replaced or removed. */
+export interface FileCopyDto { id: string; action: 'upload' | 'extract' | 'delete' | 'restore'; createdAt: string; paths: string[]; pathCount: number; files: number; bytes: number; notKept: number }
+/** What an operation says about its copy: null when nothing was replaced or it could not be kept; copyNote says why. */
+interface Kept { copy?: FileCopyDto | null; copyNote?: string }
+const kept = (r: Kept): { copy: FileCopyDto | null; copyNote?: string } => ({ copy: r.copy ?? null, ...(r.copyNote ? { copyNote: r.copyNote } : {}) });
+const TOO_OLD = "the daemon on this server's node is too old to keep copies; update it";
 
 /** Translates a daemon failure into the HTTP error an administrator should see. */
 export function mapDaemonError(e: unknown): Error {
@@ -54,11 +61,25 @@ export class FilesService {
     return c.request<FileContentDto>('GET', `/v1/servers/${id}/files/content?path=${q(path)}`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw mapDaemonError(e); });
   }
 
-  async write(id: string, path: string | undefined, content: string, adminId: string, ip: string | null) {
+  /** A part of a file of any size. */
+  async readPart(id: string, path: string | undefined, offset = 0, length = 256 * 1024): Promise<FileContentDto> {
     if (!path) throw new BadRequestException('Choose a file or folder (the path parameter is missing)');
-    const { c } = await this.client(id);
+    const c = await this.remoteFiles(id, 'reading a part of a file');
+    return c.request<FileContentDto>('GET', `/v1/servers/${id}/files/content?path=${q(path)}&offset=${offset}&length=${length}`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw mapDaemonError(e); });
+  }
+
+  private async remoteFiles(id: string, feature: string) {
+    const s = await this.servers.getFull(id);
+    await this.nodes.assertProtocol(s.node, PROTOCOL_REMOTE_FILES, feature);
+    return this.nodes.client(s.node);
+  }
+
+  /** With expectedSha256 the daemon compares the file once more right before replacing it, and answers 409 when it is another version. */
+  async write(id: string, path: string | undefined, content: string, adminId: string, ip: string | null, expectedSha256?: string) {
+    if (!path) throw new BadRequestException('Choose a file or folder (the path parameter is missing)');
+    const c = expectedSha256 ? await this.remoteFiles(id, 'saving only when the file has not changed') : (await this.client(id)).c;
     await this.keepVersion(id, path, content, adminId); // before the text is replaced
-    const r = await c.request<{ size: number }>('PUT', `/v1/servers/${id}/files/content?path=${q(path)}`, { content }, { timeoutMs: 30_000 }).catch((e) => { throw mapDaemonError(e); });
+    const r = await c.request<{ size: number; sha256?: string }>('PUT', `/v1/servers/${id}/files/content?path=${q(path)}`, { content, ...(expectedSha256 ? { expectedSha256 } : {}) }, { timeoutMs: 30_000 }).catch((e) => { throw mapDaemonError(e); });
     await this.audit.record({ adminId, action: 'file.write', targetType: 'server', targetId: id, ip, metadata: { path, size: r.size } });
     return r;
   }
@@ -117,16 +138,16 @@ export class FilesService {
 
   async remove(id: string, path: string | undefined, adminId: string, ip: string | null) {
     if (!path) throw new BadRequestException('Choose a file or folder (the path parameter is missing)');
-    const { c } = await this.client(id);
-    await c.request('DELETE', `/v1/servers/${id}/files?path=${q(path)}`, undefined, { timeoutMs: 120_000 }).catch((e) => { throw mapDaemonError(e); });
-    await this.audit.record({ adminId, action: 'file.delete', targetType: 'server', targetId: id, ip, metadata: { path } });
-    return { ok: true };
+    const { c, keep } = await this.keeping(id);
+    const r = await c.request<Kept>('DELETE', `/v1/servers/${id}/files?path=${q(path)}${keep.query}`, undefined, { timeoutMs: 120_000 }).catch((e) => { throw mapDaemonError(e); });
+    await this.audit.record({ adminId, action: 'file.delete', targetType: 'server', targetId: id, ip, metadata: { path, ...keep.audit(r) } });
+    return { ok: true, ...keep.answer(r) };
   }
 
   /** Streams the request body to a temp file (hashing it), then forwards it with the declared hash the daemon verifies. */
   async upload(id: string, path: string | undefined, req: Request, adminId: string, ip: string | null) {
     if (!path) throw new BadRequestException('Choose a file path that includes the file name');
-    const { c } = await this.client(id);
+    const { c, keep } = await this.keeping(id);
     const declared = Number(req.headers['content-length']);
     if (!Number.isFinite(declared) || declared < 0) throw new BadRequestException('The upload has no size (the Content-Length header is missing)');
     if (declared > MAX_FILE_UPLOAD) throw new PayloadTooLargeException(`File too large (max ${MAX_FILE_UPLOAD >> 20} MiB)`);
@@ -141,9 +162,9 @@ export class FilesService {
         req.pipe(out);
       });
       const sha256 = hash.digest('hex');
-      const r = await c.request<{ size: number }>('PUT', `/v1/servers/${id}/files/upload?path=${q(path)}`, undefined, { timeoutMs: 30 * 60_000, stream: { path: tmp, size, sha256 } }).catch((e) => { throw mapDaemonError(e); });
-      await this.audit.record({ adminId, action: 'file.upload', targetType: 'server', targetId: id, ip, metadata: { path, size: r.size, sha256 } });
-      return { size: r.size, sha256 };
+      const r = await c.request<{ size: number } & Kept>('PUT', `/v1/servers/${id}/files/upload?path=${q(path)}${keep.query}`, undefined, { timeoutMs: 30 * 60_000, stream: { path: tmp, size, sha256 } }).catch((e) => { throw mapDaemonError(e); });
+      await this.audit.record({ adminId, action: 'file.upload', targetType: 'server', targetId: id, ip, metadata: { path, size: r.size, sha256, ...keep.audit(r) } });
+      return { size: r.size, sha256, ...keep.answer(r) };
     } finally {
       await fsp.rm(tmp, { force: true });
     }
@@ -162,15 +183,16 @@ export class FilesService {
 
   // ───────── several items at once ─────────
   async removeMany(id: string, paths: string[], adminId: string, ip: string | null) {
-    const { c } = await this.client(id);
+    const { c, keep } = await this.keeping(id); // one copy for the whole selection
     const failed: Array<{ path: string; error: string }> = [];
     let deleted = 0;
+    let last: Kept = {}; let note: string | undefined;
     for (const path of paths) {
-      try { await c.request('DELETE', `/v1/servers/${id}/files?path=${q(path)}`, undefined, { timeoutMs: 120_000 }); deleted++; }
+      try { const r = await c.request<Kept>('DELETE', `/v1/servers/${id}/files?path=${q(path)}${keep.query}`, undefined, { timeoutMs: 120_000 }); deleted++; if (r.copy) last = r; note ??= r.copyNote; }
       catch (e) { failed.push({ path, error: mapDaemonError(e).message }); }
     }
-    await this.audit.record({ adminId, action: 'file.delete', targetType: 'server', targetId: id, ip, success: failed.length === 0, metadata: { paths: paths.slice(0, 50), count: paths.length, failed: failed.length } });
-    return { deleted, failed };
+    await this.audit.record({ adminId, action: 'file.delete', targetType: 'server', targetId: id, ip, success: failed.length === 0, metadata: { paths: paths.slice(0, 50), count: paths.length, failed: failed.length, ...keep.audit(last) } });
+    return { deleted, failed, ...keep.answer({ copy: last.copy, copyNote: note }) };
   }
 
   /** Moves each item into dest under its own name; items that cannot move are reported, the rest still move. */
@@ -198,7 +220,7 @@ export class FilesService {
   zip(id: string, paths: string[], dest: string, adminId: string, ip: string | null) { return this.job(id, 'zip', { paths, dest }, { action: 'file.zip', adminId, ip, metadata: { paths: paths.slice(0, 50), count: paths.length, dest } }); }
   async extract(id: string, path: string, dest: string, overwrite: boolean, adminId: string, ip: string | null, strip = false) {
     if (strip) await this.nodes.assertProtocol((await this.servers.getFull(id)).node, PROTOCOL_IMPORT, 'unpacking without the top folder');
-    return this.job(id, 'extract', strip ? { path, dest, overwrite, strip } : { path, dest, overwrite }, { action: 'file.extract', adminId, ip, metadata: { path, dest, overwrite, strip } });
+    return this.job(id, 'extract', { path, dest, overwrite, ...(strip ? { strip } : {}), ...(overwrite ? (await this.keeping(id)).keep.body : {}) }, { action: 'file.extract', adminId, ip, metadata: { path, dest, overwrite, strip } });
   }
   copy(id: string, paths: string[], dest: string, adminId: string, ip: string | null) { return this.job(id, 'copy', { paths, dest }, { action: 'file.copy', adminId, ip, metadata: { paths: paths.slice(0, 50), count: paths.length, dest } }); }
 
@@ -228,6 +250,57 @@ export class FilesService {
     await c.request('DELETE', `/v1/import/${encodeURIComponent(name)}`, undefined, { timeoutMs: 120_000 }).catch((e) => { throw mapDaemonError(e); });
     await this.audit.record({ adminId, action: 'server.import.delete', targetType: 'server', targetId: id, ip, metadata: { name } });
     return { ok: true };
+  }
+
+  // ── copies kept before files are replaced or removed (protocol 26) ──
+  /** The daemon client plus how to ask for a copy. The id is chosen here so that several requests can share one copy. */
+  private async keeping(id: string) {
+    const { s, c } = await this.client(id);
+    const able = await this.nodes.assertProtocol(s.node, PROTOCOL_REMOTE_FILES).then(() => true, () => false);
+    const copyId = randomUUID();
+    return { c, keep: {
+      query: able ? `&keep=${copyId}` : '', body: able ? { keep: copyId } : {},
+      audit: (r: Kept) => (r.copy ? { copyId: r.copy.id } : {}),
+      answer: (r: Kept) => (able ? kept(r) : { copy: null, copyNote: TOO_OLD }),
+    } };
+  }
+
+  async copies(id: string) {
+    const c = await this.remoteFiles(id, 'copies of replaced files');
+    return c.request<{ copies: FileCopyDto[] }>('GET', `/v1/servers/${id}/copies`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw mapDaemonError(e); });
+  }
+  async copyDetail(id: string, copyId: string) {
+    const c = await this.remoteFiles(id, 'copies of replaced files');
+    return c.request<{ copy: FileCopyDto; files: Array<{ path: string; size: number }>; truncated: boolean }>('GET', `/v1/servers/${id}/copies/${copyId}`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw mapDaemonError(e); });
+  }
+  async restoreCopy(id: string, copyId: string, dto: { paths?: string[]; overwrite?: boolean }, adminId: string, ip: string | null) {
+    const c = await this.remoteFiles(id, 'copies of replaced files');
+    const r = await c.request<{ files: number; bytes: number } & Kept>('POST', `/v1/servers/${id}/copies/${copyId}/restore`, { paths: dto.paths ?? [], overwrite: dto.overwrite === true, keep: randomUUID() }, { timeoutMs: 5 * 60_000 }).catch((e) => { throw mapDaemonError(e); });
+    await this.audit.record({ adminId, action: 'file.restore_copy', targetType: 'server', targetId: id, ip, metadata: { copyId, files: r.files, overwrite: dto.overwrite === true, ...(dto.paths ? { paths: dto.paths.slice(0, 50) } : {}), ...(r.copy ? { replacedCopyId: r.copy.id } : {}) } });
+    return { files: r.files, bytes: r.bytes, ...kept(r) };
+  }
+  async deleteCopy(id: string, copyId: string, adminId: string, ip: string | null) {
+    const c = await this.remoteFiles(id, 'copies of replaced files');
+    await c.request('DELETE', `/v1/servers/${id}/copies/${copyId}`, undefined, { timeoutMs: 60_000 }).catch((e) => { throw mapDaemonError(e); });
+    await this.audit.record({ adminId, action: 'file.delete_copy', targetType: 'server', targetId: id, ip, metadata: { copyId } });
+    return { ok: true };
+  }
+
+  // ── log files and text search (protocol 26) ──
+  async logFiles(id: string) {
+    const c = await this.remoteFiles(id, 'reading log files');
+    return c.request<{ files: Array<{ name: string; size: number; modified: string; compressed: boolean }> }>('GET', `/v1/servers/${id}/logs/files`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw mapDaemonError(e); });
+  }
+  async logFile(id: string, name: string, r: { fromLine?: number; lines?: number; from?: string; to?: string }) {
+    if (name === '.' || name === '..') throw new BadRequestException('Give the name of a log file as logs/files lists it');
+    const c = await this.remoteFiles(id, 'reading log files');
+    const qs = new URLSearchParams({ fromLine: String(r.fromLine ?? 1), lines: String(r.lines ?? 500), ...(r.from ? { from: r.from } : {}), ...(r.to ? { to: r.to } : {}) });
+    return c.request<{ name: string; compressed: boolean; fromLine: number; lines: string[]; nextLine: number | null; incomplete?: string }>('GET', `/v1/servers/${id}/logs/files/${encodeURIComponent(name)}?${qs}`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw mapDaemonError(e); });
+  }
+  async grep(id: string, r: { q: string; path?: string; glob?: string; ignoreCase?: boolean; max?: number }) {
+    const c = await this.remoteFiles(id, 'searching inside files');
+    const qs = `q=${q(r.q)}&path=${q(r.path)}&glob=${q(r.glob)}&ignoreCase=${r.ignoreCase ? 1 : 0}&max=${r.max ?? 200}`;
+    return c.request<{ matches: Array<{ path: string; line: number; text: string }>; filesSearched: number; filesSkipped: number; stopped: '' | 'matches' | 'time' | 'files' }>('GET', `/v1/servers/${id}/files/grep?${qs}`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw mapDaemonError(e); });
   }
 
   /** Progress of a zip/extract/copy started above. The job must belong to this server. */

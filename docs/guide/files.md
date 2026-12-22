@@ -30,6 +30,7 @@ For bulk transfers with FileZilla, WinSCP or `sftp`, turn on the server's SFTP a
 ## Moving, copying, renaming, deleting
 - **Drag** files onto a folder, a breadcrumb or `..` to move them (hold **Alt** to copy). Or use Cut/Copy then Paste.
 - **Duplicate** makes "name copy.ext". **Rename** with F2. **Delete** asks for confirmation and lists what will go.
+- Files that an upload, an unpacked archive or a delete replaces or removes are kept on the node for up to 14 days when they fit (256 MiB at a time, 1 GiB per server). The panel has no page for them yet; bring them back [with the API](api.md#files).
 
 ## Uploading
 Drag files **or whole folders** from your computer onto the list, or use *Upload*. You see progress per file and are asked before existing files are replaced.

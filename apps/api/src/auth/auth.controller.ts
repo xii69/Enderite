@@ -1,4 +1,3 @@
-import { ALL_PERMISSIONS } from '@enderite/shared';
 import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -7,6 +6,7 @@ import { AuthService, ClientInfo } from './auth.service';
 import { ChangePasswordDto, CreateTokenDto, DisableTotpDto, LoginDto, TotpCodeDto, TotpLoginDto } from './auth.dto';
 import { AllowPartialMfa, AuthedRequest, CurrentAuth, AuthContext, Public, SESSION_COOKIE } from '../common/http';
 import { PrismaService } from '../prisma/prisma.service';
+import { AccessService } from '../access/access.service';
 import { AppearanceService } from '../appearance/appearance.service';
 import { ENV, Env } from '../config/env';
 
@@ -19,6 +19,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly prisma: PrismaService,
     private readonly appearance: AppearanceService,
+    private readonly access: AccessService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -62,8 +63,9 @@ export class AuthController {
       const s = await this.prisma.session.findUniqueOrThrow({ where: { id: a.sessionId! } });
       csrfToken = this.auth.csrfToken(s.csrfSecret);
     }
-    const perms = admin.isOwner ? ALL_PERMISSIONS : admin.permissions;
-    return { id: admin.id, username: admin.username, totpEnabled: admin.totpEnabled, mfaVerified: a.mfaVerified, via: a.via, csrfToken, isOwner: admin.isOwner, permissions: perms, allServers: admin.isOwner || admin.allServers, preferences: await this.appearance.mine(admin.id) };
+    const acc = await this.access.load(admin.id, a.key ?? null);
+    return { id: admin.id, username: admin.username, totpEnabled: admin.totpEnabled, mfaVerified: a.mfaVerified, via: a.via, csrfToken, isOwner: acc?.isOwner ?? false, permissions: [...(acc?.permissions ?? [])], allServers: acc?.allServers ?? false,
+      ...(a.key ? { apiKey: { id: a.key.id, name: a.key.name, readOnly: a.key.readOnly, serverIds: a.key.serverIds && [...a.key.serverIds] } } : {}), preferences: await this.appearance.mine(admin.id) };
   }
 
   @ApiCookieAuth() @Post('password') @HttpCode(204)
@@ -115,7 +117,7 @@ export class AuthController {
     return this.auth.listTokens(a.adminId);
   }
 
-  @ApiCookieAuth() @Post('tokens')
+  @ApiCookieAuth() @Post('tokens') @ApiOperation({ summary: 'Create an API key (panel session only). The key itself is only in this answer. Without limits it may do everything you may, except change administrators.' })
   createToken(@Body() dto: CreateTokenDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) {
     this.requireSession(a);
     return this.auth.createToken(a.adminId, dto, client(req));

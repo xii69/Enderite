@@ -58,22 +58,29 @@ export class IpPolicyService {
   middleware() {
     return (req: Request, res: Response, next: NextFunction) => {
       void this.fresh().then(() => {
-        const d = decide(this.compiled, req.ip);
-        if (d.allowed) return next();
-        this.noteDenied(req);
+        if (decide(this.compiled, req.ip).allowed) return next();
+        this.noteDenied(req.ip ?? null, req.path, req.get('user-agent') ?? null);
         res.status(403).json({ statusCode: 403, message: 'Access from this address is not allowed' });
       }).catch(next);
     };
   }
 
+  /** The same check for the live console, whose connections do not pass through the middleware. */
+  async allows(ip: string | null, path: string, userAgent: string | null): Promise<boolean> {
+    await this.fresh();
+    if (decide(this.compiled, ip).allowed) return true;
+    this.noteDenied(ip, path, userAgent);
+    return false;
+  }
+
   /** One audit row per address per 10 minutes: enough to see it happened, not enough to fill the log under a flood. */
-  private noteDenied(req: Request) {
-    const ip = req.ip ?? 'unknown';
+  private noteDenied(address: string | null, path: string, userAgent: string | null) {
+    const ip = address ?? 'unknown';
     const now = Date.now();
     if ((this.denied.get(ip) ?? 0) > now - 600_000) return;
     if (this.denied.size > 5000) this.denied.clear();
     this.denied.set(ip, now);
-    void this.audit.record({ action: 'access.ip_denied', ip: req.ip ?? null, userAgent: req.get('user-agent') ?? null, success: false, metadata: { path: req.path.slice(0, 200) } });
+    void this.audit.record({ action: 'access.ip_denied', ip: address, userAgent, success: false, metadata: { path: path.slice(0, 200) } });
   }
 
   private view(p: IpPolicy, yourIp: string | null): IpPolicyView {

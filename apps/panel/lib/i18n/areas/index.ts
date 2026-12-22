@@ -73,6 +73,7 @@ import { storagePage } from './storage-page';
 import { tagsCard } from './tags-card';
 import { templatesPage } from './templates-page';
 import { timeline } from './timeline';
+import { tokensCard } from './tokens-card';
 import { transferCard } from './transfer-card';
 import { uiLib } from './ui-lib';
 import { updateAssistant } from './update-assistant';
@@ -80,7 +81,7 @@ import { updatesCard } from './updates-card';
 import { updatesLib } from './updates-lib';
 import { worldsTab } from './worlds-tab';
 
-const AREAS = [addressCard, adminsPage, alertEvents, alertsLib, alertsPage, apiLib, auditLib, auditPage, backups, bulk, bulkSendDialog, cloneDialog, codeEditor, configTab, consoleTab, databasesLib, dbCommon, dbConn, dbPages, destinations, detectedPorts, deviceLib, diskCard, environmentCard, filesLib, filesTab, healthCard, healthPage, icons, identityCard, importDialog, installApp, installCard, ipPolicy, javaLib, javaPage, memorySettings, modpackCard, monitoringTab, networkTab, networksPage, newServer, nodeCard, nodeChart, nodesPage, notifUi, notificationsPage, palette, performanceCard, playersTab, pluginConfig, pluginDetect, pluginProfiles, pluginsLib, pluginsTab, properties, redisTabs, serverGrid, serverPage, serverTab, serverView, serversLib, settingsPage, sftpCard, shellLib, shellTab, shortcuts, sqlTabs, storageLib, storagePage, tagsCard, templatesPage, timeline, transferCard, uiLib, updateAssistant, updatesCard, updatesLib, worldsTab];
+const AREAS = [addressCard, adminsPage, alertEvents, alertsLib, alertsPage, apiLib, auditLib, auditPage, backups, bulk, bulkSendDialog, cloneDialog, codeEditor, configTab, consoleTab, databasesLib, dbCommon, dbConn, dbPages, destinations, detectedPorts, deviceLib, diskCard, environmentCard, filesLib, filesTab, healthCard, healthPage, icons, identityCard, importDialog, installApp, installCard, ipPolicy, javaLib, javaPage, memorySettings, modpackCard, monitoringTab, networkTab, networksPage, newServer, nodeCard, nodeChart, nodesPage, notifUi, notificationsPage, palette, performanceCard, playersTab, pluginConfig, pluginDetect, pluginProfiles, pluginsLib, pluginsTab, properties, redisTabs, serverGrid, serverPage, serverTab, serverView, serversLib, settingsPage, sftpCard, shellLib, shellTab, shortcuts, sqlTabs, storageLib, storagePage, tagsCard, templatesPage, timeline, tokensCard, transferCard, uiLib, updateAssistant, updatesCard, updatesLib, worldsTab];
 
 /** All English area texts, typed key by key (this is what makes a key a MessageKey). */
 export const AREA_EN = {
@@ -157,6 +158,7 @@ export const AREA_EN = {
   ...tagsCard.en,
   ...templatesPage.en,
   ...timeline.en,
+  ...tokensCard.en,
   ...transferCard.en,
   ...uiLib.en,
   ...updateAssistant.en,

@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import type { Access } from '../access/access.service';
+import type { Access, KeyLimits } from '../access/access.service';
 import { createParamDecorator, ExecutionContext, SetMetadata } from '@nestjs/common';
 
 export interface AuthContext {
@@ -8,6 +8,8 @@ export interface AuthContext {
   via: 'session' | 'token';
   sessionId?: string;
   tokenId?: string;
+  /** what the API key is limited to (only with via 'token') */
+  key?: KeyLimits;
   mfaVerified: boolean;
 }
 export type AuthedRequest = Request & { auth?: AuthContext; access?: Access };

@@ -57,13 +57,15 @@ export function HealthCard({ s }: { s: ServerDto }) {
           ))}
         </ul>
       )}
-      <details className="text-xs">
-        <summary className="cursor-pointer text-muted">{t('health-card.exactLaunchCommand')}</summary>
-        <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-bg p-2 font-mono" data-testid="launch-command">{s.launchCommand.join(' ')}</pre>
-        <p className="mt-2 text-muted">{t('health-card.environment')}</p>
-        <pre className="mt-1 overflow-auto rounded-md border border-border bg-bg p-2 font-mono">{Object.entries(s.launchEnv).map(([k, v]) => `${k}=${v}`).join('\n')}</pre>
-        <p className="mt-2 text-muted">{t('health-card.readOnlyWhatNext')}</p>
-      </details>
+      {s.startSettingsHidden ? <p className="text-xs text-muted" data-testid="start-hidden">{t('health-card.startSettingsHidden')}</p> : (
+        <details className="text-xs">
+          <summary className="cursor-pointer text-muted">{t('health-card.exactLaunchCommand')}</summary>
+          <pre className="mt-2 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-bg p-2 font-mono" data-testid="launch-command">{s.launchCommand.join(' ')}</pre>
+          <p className="mt-2 text-muted">{t('health-card.environment')}</p>
+          <pre className="mt-1 overflow-auto rounded-md border border-border bg-bg p-2 font-mono">{Object.entries(s.launchEnv).map(([k, v]) => `${k}=${v}`).join('\n')}</pre>
+          <p className="mt-2 text-muted">{t('health-card.readOnlyWhatNext')}</p>
+        </details>
+      )}
     </Card>
   );
 }

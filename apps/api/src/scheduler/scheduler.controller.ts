@@ -9,11 +9,11 @@ import { CreateTaskDto, UpdateTaskDto } from './scheduler.dto';
 export class SchedulerController {
   constructor(private readonly tasks: SchedulerService) {}
   @Get() list(@Param('id', ParseUUIDPipe) id: string) { return this.tasks.list(id); }
-  @Post() @ApiOperation({ summary: 'Schedule a console command, a power action or a backup with a cron expression.' })
-  create(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateTaskDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.tasks.create(id, dto, a.adminId, req.ip ?? null); }
-  @Patch(':taskId') update(@Param('id', ParseUUIDPipe) id: string, @Param('taskId', ParseUUIDPipe) t: string, @Body() dto: UpdateTaskDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.tasks.update(id, t, dto, a.adminId, req.ip ?? null); }
+  @Post() @ApiOperation({ summary: 'Schedule a console command, a power action or a backup with a cron expression. Needs the permission for what it does (servers.console, servers.power or servers.backups) as well as servers.schedules, also each time it runs.' })
+  create(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateTaskDto, @Req() req: AuthedRequest) { return this.tasks.create(id, dto, req.access!, req.ip ?? null); }
+  @Patch(':taskId') update(@Param('id', ParseUUIDPipe) id: string, @Param('taskId', ParseUUIDPipe) t: string, @Body() dto: UpdateTaskDto, @Req() req: AuthedRequest) { return this.tasks.update(id, t, dto, req.access!, req.ip ?? null); }
   @Delete(':taskId') @HttpCode(204) async remove(@Param('id', ParseUUIDPipe) id: string, @Param('taskId', ParseUUIDPipe) t: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { await this.tasks.remove(id, t, a.adminId, req.ip ?? null); }
   @Post(':taskId/run') @HttpCode(200) @ApiOperation({ summary: 'Run the task now, outside its schedule.' })
-  run(@Param('id', ParseUUIDPipe) id: string, @Param('taskId', ParseUUIDPipe) t: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.tasks.runNow(id, t, a.adminId, req.ip ?? null); }
+  run(@Param('id', ParseUUIDPipe) id: string, @Param('taskId', ParseUUIDPipe) t: string, @Req() req: AuthedRequest) { return this.tasks.runNow(id, t, req.access!, req.ip ?? null); }
   @Get(':taskId/history') history(@Param('id', ParseUUIDPipe) id: string, @Param('taskId', ParseUUIDPipe) t: string) { return this.tasks.history(id, t); }
 }

@@ -12,6 +12,8 @@ export interface Env {
   port: number;
   cookieSecure: boolean;
   sessionTtlHours: number;
+  /** Requests one API key may make in a minute (0: no limit) */
+  apiKeyRatePerMinute: number;
   nodeEnv: string;
   javaImageTemplate: string;
   /** Image servers run in when they use a managed Java runtime (the runtime itself is mounted into it). Needs glibc. */
@@ -37,6 +39,8 @@ export function loadEnv(src: NodeJS.ProcessEnv = process.env): Env {
   }
   const port = Number(src.API_PORT ?? 4000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('API_PORT is invalid');
+  const keyRate = Number(src.API_KEY_RATE_PER_MINUTE || 600);
+  if (!Number.isInteger(keyRate) || keyRate < 0) throw new Error('API_KEY_RATE_PER_MINUTE must be a whole number (0 turns the limit off)');
   return {
     databaseUrl: required('DATABASE_URL', src.DATABASE_URL),
     redisUrl: required('REDIS_URL', src.REDIS_URL),
@@ -45,6 +49,7 @@ export function loadEnv(src: NodeJS.ProcessEnv = process.env): Env {
     port,
     cookieSecure: src.COOKIE_SECURE === 'true',
     sessionTtlHours: Number(src.SESSION_TTL_HOURS ?? 24 * 7),
+    apiKeyRatePerMinute: keyRate,
     nodeEnv: src.NODE_ENV ?? 'production',
     javaImageTemplate: src.ENDERITE_JAVA_IMAGE_TEMPLATE ?? 'eclipse-temurin:{major}-jre',
     javaRuntimeBaseImage: src.ENDERITE_JAVA_RUNTIME_BASE_IMAGE ?? 'debian:bookworm-slim',

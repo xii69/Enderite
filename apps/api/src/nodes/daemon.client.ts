@@ -217,6 +217,9 @@ export const PROTOCOL_DB_MAX_CONNECTIONS = 24;
 /** 25: a server whose disk image is not mounted is reported (status `diskDetached`) and file access, SFTP, uploads, installs, the shell and new backups are refused with 409. Nothing to gate: older daemons simply lack the field and the refusals. */
 export const PROTOCOL_DISK_DETACHED = 25;
 
+/** 26: sha256 and parts of a file, expectedSha256 on save, command output (waitMs), log files, text search, and copies kept before files are replaced. */
+export const PROTOCOL_REMOTE_FILES = 26;
+
 /** Lowest daemon protocol this API speaks. */
 export const MIN_DAEMON_PROTOCOL = 5;
 /** Protocol that introduced mod loader installs, modpacks, the mods/ folder, server transfer and hard disk limits. */
@@ -252,4 +255,4 @@ export function protocolProblem(health: { protocol?: unknown }, min = MIN_DAEMON
 export const PROTOCOL_CONSOLE_HISTORY = 19;
 
 /** The newest protocol this panel knows. A daemon below it still works, with fewer features; the health page says so. A test keeps this equal to the daemon's own ProtocolVersion. */
-export const LATEST_DAEMON_PROTOCOL = Math.max(PROTOCOL_PLUGIN_INSPECT, PROTOCOL_MD5_CHECKSUM, PROTOCOL_CONSOLE_HISTORY, PROTOCOL_SFTP, PROTOCOL_STORAGE, PROTOCOL_STORAGE_CLEANUP, PROTOCOL_DB_MAX_CONNECTIONS, PROTOCOL_DISK_DETACHED);
+export const LATEST_DAEMON_PROTOCOL = Math.max(PROTOCOL_PLUGIN_INSPECT, PROTOCOL_MD5_CHECKSUM, PROTOCOL_CONSOLE_HISTORY, PROTOCOL_SFTP, PROTOCOL_STORAGE, PROTOCOL_STORAGE_CLEANUP, PROTOCOL_DB_MAX_CONNECTIONS, PROTOCOL_DISK_DETACHED, PROTOCOL_REMOTE_FILES);

@@ -18,7 +18,8 @@ export class AllExceptionsFilter implements ExceptionFilter {
       const r = exception.getResponse();
       if (typeof r === 'string') message = r;
       else {
-        const o = r as { message?: string | string[]; error?: string };
+        const o = r as { message?: string | string[]; error?: string; retryAfter?: number };
+        if (o.retryAfter) res.setHeader('Retry-After', String(o.retryAfter));
         message = o.message ?? exception.message;
         error = o.error ?? exception.name;
       }

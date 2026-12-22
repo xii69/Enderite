@@ -15,7 +15,7 @@ import { AuditService } from '../audit/audit.service';
 import { buildTimeline, TIMELINE_ACTIONS } from './timeline';
 import { NodesService } from '../nodes/nodes.service';
 import { readyPatternError } from './ready-pattern';
-import { DaemonError, PROTOCOL_APP_ARGS, PROTOCOL_FONTS, PROTOCOL_MD5_CHECKSUM, PROTOCOL_MEMORY, PROTOCOL_MODS_TRANSFER, PROTOCOL_READY } from '../nodes/daemon.client';
+import { DaemonError, PROTOCOL_APP_ARGS, PROTOCOL_FONTS, PROTOCOL_MD5_CHECKSUM, PROTOCOL_MEMORY, PROTOCOL_MODS_TRANSFER, PROTOCOL_READY, PROTOCOL_REMOTE_FILES } from '../nodes/daemon.client';
 import { SoftwareService, SOFTWARE_META } from '../software/software.service';
 import { ResolvedArtifact } from '../software/types';
 import type { FlagPreset, HeapMode } from '@enderite/shared';
@@ -53,6 +53,15 @@ export function sortByOrder(rows: Array<{ id: string; createdAt: Date }>, order:
   const unlisted = rows.filter((r) => !rank.has(r.id)).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
   const listed = rows.filter((r) => rank.has(r.id)).sort((a, b) => (rank.get(a.id) as number) - (rank.get(b.id) as number));
   return [...unlisted, ...listed].map((r) => r.id);
+}
+
+type StartSettings = { envVars: Record<string, string>; jvmFlags: string[]; programArgs: string[]; launchCommand: string[]; launchEnv: Record<string, string>; startSettingsHidden: boolean };
+/**
+ * Environment variables and the start command often hold passwords and keys, so only people who may change the server's settings
+ * get them. For everyone else they are empty and `startSettingsHidden` says why.
+ */
+export function forViewer<T extends StartSettings>(dto: T, maySeeSettings: boolean): T {
+  return maySeeSettings ? dto : { ...dto, envVars: {}, jvmFlags: [], programArgs: [], launchCommand: [], launchEnv: {}, startSettingsHidden: true };
 }
 
 @Injectable()
@@ -104,7 +113,7 @@ export class ServersService {
       javaRuntimeId: s.javaRuntimeId, javaRuntime: s.javaRuntime && { id: s.javaRuntime.id, name: s.javaRuntime.name, major: s.javaRuntime.major, version: s.javaRuntime.version }, jarFileName: s.jarFileName, programArgs: s.programArgs, readyPattern: s.readyPattern, readyPatternSupported: (s.node.daemonProtocol ?? 0) >= PROTOCOL_READY,
       javaVersion: s.javaVersion, javaImage: s.javaImage, memoryMb: s.memoryMb, cpuPercent: s.cpuPercent, diskMb: s.diskMb, swapMb: s.swapMb, jvmFlags: s.jvmFlags,
       envVars: (s.envVars ?? {}) as Record<string, string>, tags: s.tags ?? [], icon: s.icon, iconColor: s.iconColor, iconSlot: s.iconSlot, networks: (s.networks ?? []).map((n) => ({ id: n.networkId, name: n.network.name })),
-      launchCommand: this.buildSpec(s, s.node, [], []).cmd, launchEnv: this.envOf(s),
+      launchCommand: this.buildSpec(s, s.node, [], []).cmd, launchEnv: this.envOf(s), startSettingsHidden: false,
       fonts: { supported: (s.node.daemonProtocol ?? 0) >= PROTOCOL_FONTS, ok: s.container?.fontsOk ?? null, note: s.container?.fontsNote ?? null },
       daemonProtocol: s.node.daemonProtocol,
       heapMode: s.heapMode as HeapMode, heapValue: s.heapValue, flagPreset: s.flagPreset as FlagPreset,
@@ -675,19 +684,28 @@ export class ServersService {
     }
   }
   // ───────────── console ─────────────
-  /** Sends one console line to a running server. Output comes back through the console stream. */
-  async sendCommand(id: string, command: string, adminId: string | null, ip: string | null) {
+  /** The newest console lines, also of a stopped server. */
+  async logTail(id: string, tail: number): Promise<{ lines: string[] }> {
+    const s = await this.getFull(id);
+    await this.nodes.assertProtocol(s.node);
+    const r = await this.nodes.client(s.node).request<{ lines: string[] | null }>('GET', `/v1/servers/${id}/logs?tail=${tail}`, undefined, { timeoutMs: 20_000 }).catch((e) => { throw new BadGatewayException((e as Error).message); });
+    return { lines: r.lines ?? [] };
+  }
+
+  /** Sends one console line to a running server. Output comes back through the console stream, or with waitMs also in the answer. */
+  async sendCommand(id: string, command: string, adminId: string | null, ip: string | null, waitMs?: number): Promise<{ ok: true; lines?: string[]; truncated?: boolean }> {
     const line = command.trim();
     if (!line || line.length > 1000 || /[\r\n\0]/.test(command)) throw new BadRequestException('A command must be a single non-empty line of at most 1000 characters');
     const s = await this.getFull(id);
     if (s.state !== 'RUNNING' && s.state !== 'STARTING') throw new ConflictException(`The server is ${s.state.toLowerCase()}; commands can only be sent while it is running`);
-    await this.nodes.assertProtocol(s.node);
+    await (waitMs ? this.nodes.assertProtocol(s.node, PROTOCOL_REMOTE_FILES, 'waiting for the output of a command') : this.nodes.assertProtocol(s.node));
     // Typing "stop" is a requested stop, not a crash (the process also exits 0, which reconcile treats as such too).
     if (/^(stop|end)$/i.test(line)) await this.prisma.server.update({ where: { id }, data: { desiredRunning: false } });
-    try { await this.nodes.client(s.node).request('POST', `/v1/servers/${id}/command`, { command: line }, { timeoutMs: 20_000 }); }
+    let out: { lines?: string[]; truncated?: boolean } = {};
+    try { const r = await this.nodes.client(s.node).request<{ lines?: string[]; truncated?: boolean }>('POST', `/v1/servers/${id}/command`, { command: line, ...(waitMs ? { waitMs } : {}) }, { timeoutMs: 20_000 + (waitMs ?? 0) }); if (waitMs) out = { lines: r.lines ?? [], truncated: r.truncated === true }; }
     catch (e) { throw e instanceof DaemonError && e.statusCode === 409 ? new ConflictException(e.message.replace(/^Daemon returned \d+: /, '')) : new BadGatewayException((e as Error).message); }
     await this.audit.record({ adminId, action: 'server.command', targetType: 'server', targetId: id, ip, metadata: { command: line.slice(0, 200) } });
-    return { ok: true };
+    return { ok: true, ...out };
   }
 
 }

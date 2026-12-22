@@ -4,6 +4,7 @@ import { area } from '../area';
 export const auditPage = area({
   'audit-page.auditLog': 'Audit log',
   'audit-page.whoDidWhatFrom': 'Who did what, and from where. Entries are never edited or deleted from the panel.',
+  'audit-page.withToken': 'API token: {name}',
   'audit-page.exportCsv': 'Export CSV{value}',
   'audit-page.search': 'Search',
   'audit-page.actionTargetIdIp': 'action, target id, IP address or administrator',
@@ -37,6 +38,7 @@ export const auditPage = area({
   es: {
     'audit-page.auditLog': 'Registro de auditoría',
     'audit-page.whoDidWhatFrom': 'Quién hizo qué y desde dónde. Las entradas nunca se editan ni se eliminan desde el panel.',
+    'audit-page.withToken': 'Token de API: {name}',
     'audit-page.exportCsv': 'Exportar CSV{value}',
     'audit-page.search': 'Buscar',
     'audit-page.actionTargetIdIp': 'acción, id de destino, dirección IP o administrador',
@@ -70,6 +72,7 @@ export const auditPage = area({
   fr: {
     'audit-page.auditLog': 'Journal d\'audit',
     'audit-page.whoDidWhatFrom': 'Qui a fait quoi, et d\'où. Les entrées ne sont jamais modifiées ni supprimées depuis le panneau.',
+    'audit-page.withToken': 'Jeton d\'API : {name}',
     'audit-page.exportCsv': 'Exporter en CSV{value}',
     'audit-page.search': 'Rechercher',
     'audit-page.actionTargetIdIp': 'action, id de cible, adresse IP ou administrateur',
@@ -103,6 +106,7 @@ export const auditPage = area({
   de: {
     'audit-page.auditLog': 'Audit-Log',
     'audit-page.whoDidWhatFrom': 'Wer hat was von wo getan. Einträge werden im Panel nie bearbeitet oder gelöscht.',
+    'audit-page.withToken': 'API-Token: {name}',
     'audit-page.exportCsv': 'CSV exportieren{value}',
     'audit-page.search': 'Suchen',
     'audit-page.actionTargetIdIp': 'Aktion, Ziel-ID, IP-Adresse oder Administrator',
@@ -136,6 +140,7 @@ export const auditPage = area({
   pt: {
     'audit-page.auditLog': 'Log de auditoria',
     'audit-page.whoDidWhatFrom': 'Quem fez o quê e de onde. As entradas nunca são editadas ou excluídas pelo painel.',
+    'audit-page.withToken': 'Token de API: {name}',
     'audit-page.exportCsv': 'Exportar CSV{value}',
     'audit-page.search': 'Buscar',
     'audit-page.actionTargetIdIp': 'ação, id do alvo, endereço IP ou administrador',
@@ -169,6 +174,7 @@ export const auditPage = area({
   ru: {
     'audit-page.auditLog': 'Журнал аудита',
     'audit-page.whoDidWhatFrom': 'Кто, что и откуда сделал. Записи никогда не изменяются и не удаляются из панели.',
+    'audit-page.withToken': 'API-токен: {name}',
     'audit-page.exportCsv': 'Экспорт в CSV{value}',
     'audit-page.search': 'Поиск',
     'audit-page.actionTargetIdIp': 'действие, id цели, IP-адрес или администратор',
@@ -204,6 +210,7 @@ export const auditPage = area({
   tr: {
     'audit-page.auditLog': 'Denetim günlüğü',
     'audit-page.whoDidWhatFrom': 'Kim neyi nereden yaptı. Girdiler panelden asla düzenlenmez veya silinmez.',
+    'audit-page.withToken': 'API belirteci: {name}',
     'audit-page.exportCsv': 'CSV dışa aktar{value}',
     'audit-page.search': 'Ara',
     'audit-page.actionTargetIdIp': 'eylem, hedef kimliği, IP adresi veya yönetici',
@@ -237,6 +244,7 @@ export const auditPage = area({
   fa: {
     'audit-page.auditLog': 'لاگ حسابرسی',
     'audit-page.whoDidWhatFrom': 'چه کسی چه کاری را از کجا انجام داد. موارد هرگز از پنل ویرایش یا حذف نمی‌شوند.',
+    'audit-page.withToken': 'توکن API: {name}',
     'audit-page.exportCsv': 'خروجی CSV{value}',
     'audit-page.search': 'جست‌وجو',
     'audit-page.actionTargetIdIp': 'کار، شناسهٔ هدف، نشانی IP یا مدیر',
@@ -270,6 +278,7 @@ export const auditPage = area({
   ar: {
     'audit-page.auditLog': 'سجل التدقيق',
     'audit-page.whoDidWhatFrom': 'من فعل ماذا ومن أين. لا تُعدَّل الإدخالات ولا تُحذف من اللوحة أبدًا.',
+    'audit-page.withToken': 'رمز API: {name}',
     'audit-page.exportCsv': 'تصدير CSV{value}',
     'audit-page.search': 'بحث',
     'audit-page.actionTargetIdIp': 'الإجراء أو معرّف الهدف أو عنوان IP أو المسؤول',
@@ -307,6 +316,7 @@ export const auditPage = area({
   zh: {
     'audit-page.auditLog': '审计日志',
     'audit-page.whoDidWhatFrom': '谁在何处做了什么。条目永远不会在面板中被编辑或删除。',
+    'audit-page.withToken': 'API 令牌：{name}',
     'audit-page.exportCsv': '导出 CSV{value}',
     'audit-page.search': '搜索',
     'audit-page.actionTargetIdIp': '操作、目标 ID、IP 地址或管理员',

@@ -13,9 +13,9 @@ on **all servers** or only on servers you choose (**Admins** in the sidebar).
 | `servers.files` | Browse, edit, upload, zip, delete files |
 | `servers.import` | Import existing server files from the node's import folder (off by default; archive imports also need `servers.files`) |
 | `servers.shell` | Run shell commands in the folder of a Java app (off by default). Equivalent to full control of that app's files, with network access from a sandbox |
-| `servers.settings` | Settings, version, ports, networks |
+| `servers.settings` | Settings, version, ports, networks. Also needed to **see** environment variables, JVM flags, program arguments and the start command, because they can hold passwords |
 | `servers.plugins` | Plugins, mods, modpacks |
-| `servers.backups` / `servers.transfer` / `servers.schedules` | Backups / move between nodes / scheduled tasks |
+| `servers.backups` / `servers.transfer` / `servers.schedules` | Backups / move between nodes / scheduled tasks (a schedule also needs the permission for what it does: console, power or backups) |
 | `nodes.view` / `nodes.manage` | See nodes / add, edit, cordon, remove, enrol |
 | `networks.manage`, `templates.manage`, `backups.destinations`, `alerts.manage` | The matching pages |
 | `databases.manage` / `databases.query`, `redis.manage` / `redis.query` | Manage / read and change data |
@@ -28,7 +28,7 @@ Disabling an account signs it out at once. The panel hides what you cannot use, 
 ## Protect your account
 - Turn on **2FA** in Settings and store the recovery codes.
 - Sessions (Settings) can be listed and revoked. Changing your password signs out your other sessions.
-- **API tokens** (Settings) are shown once, can be revoked, and cannot create other tokens. The API description is at `/api/docs`; only signed-in administrators can open it.
+- **API tokens** (Settings) are for scripts and other programs. They are shown once and can be revoked. Give each one only what it needs: read-only, chosen permissions, chosen servers, chosen IP addresses, an end date. No token can create other tokens or change administrators. See [Using the API](api.md).
 - Repeated wrong passwords lock an account for a while.
 
 ## Sessions and sign-in history
@@ -42,7 +42,7 @@ Owner only: **Settings → Who can reach the panel**. By default every address c
 
 The machine that runs the panel is always allowed. Enderite **refuses to save** a policy that would block the address you are using, and **Try an address** tells you what the saved policy does with any address. A refused visitor gets "Access from this address is not allowed" before anything else, including the sign-in page's API calls; the first refusal from each address in ten minutes is written to the audit log.
 
-This only works if Enderite sees visitors' real addresses. Behind a reverse proxy on the same machine that forwards `X-Forwarded-For` (the installer's proxy does) it does; if the page says it sees you as the machine itself while you are on the internet, the proxy is not forwarding it and a restriction would protect nothing. It protects the API (and API tokens), not the panel's static pages.
+This only works if Enderite sees visitors' real addresses. Behind a reverse proxy on the same machine that forwards `X-Forwarded-For` (the installer's proxy does) it does; if the page says it sees you as the machine itself while you are on the internet, the proxy is not forwarding it and a restriction would protect nothing. It protects the API (also for API tokens) and the live console, not the panel's static pages. A console that is already open is closed within seconds when its address is no longer allowed.
 
 If you lock yourself out later (your address changed), see [Troubleshooting](troubleshooting.md#i-locked-myself-out-with-the-access-policy).
 
@@ -53,7 +53,7 @@ If you lock yourself out later (your address changed), see [Troubleshooting](tro
 Press **?** anywhere (outside a text field) for the list. **g** then **h**, **s**, **n**, **a** or **p** jumps to the dashboard, servers, nodes, audit log or health page. **Ctrl/⌘ K** searches.
 
 ## Audit log
-**Audit** lists who did what and when, with filters, search and CSV export. Commands typed in the console, file changes and SQL statements are recorded.
+**Audit** lists who did what and when, with filters, search and CSV export. Commands typed in the console, file changes and SQL statements are recorded. What was done with an API token shows the token's name.
 
 ## The honest security picture
 - Browser to panel: httpOnly SameSite=Strict cookies, CSRF token plus Origin check, rate limits, argon2id.

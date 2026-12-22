@@ -149,8 +149,10 @@ function StartupCard({ s, reload, onError }: { s: ServerDto; reload: () => void;
           <p className="mt-1 text-xs text-muted">{t('server-page.anyJarServerFolder')}</p></div>
         {!isApp(s.software) && <div className="md:col-span-2"><Label htmlFor="st-ver">{t('server-page.recordedVersion')}</Label><Input id="st-ver" className="max-w-xs font-mono" disabled={!can('servers.settings')} value={f.version} onChange={(e) => setF({ ...f, version: e.target.value })} />
           <p className="mt-1 text-xs text-muted">{t('server-page.whatEnderiteRecordsServer')}</p></div>}
-        <div><Label htmlFor="st-flags">{t('server-page.jvmFlags')}</Label><Input id="st-flags" className="font-mono" disabled={!stopped} value={f.flags} onChange={(e) => setF({ ...f, flags: e.target.value })} placeholder="-XX:+UseG1GC" /></div>
-        <div><Label htmlFor="st-args">{t('server-page.programArguments')}</Label><Input id="st-args" className="font-mono" disabled={!stopped} value={f.args} onChange={(e) => setF({ ...f, args: e.target.value })} placeholder="--forceUpgrade" /><p className="mt-1 text-xs text-muted">{isApp(s.software) ? t('server-page.passedAfterJarYour') : t('server-page.passedAfterJarPort')}</p></div>
+        {s.startSettingsHidden ? <p className="text-xs text-muted md:col-span-2">{t('health-card.startSettingsHidden')}</p> : (<>
+          <div><Label htmlFor="st-flags">{t('server-page.jvmFlags')}</Label><Input id="st-flags" className="font-mono" disabled={!stopped} value={f.flags} onChange={(e) => setF({ ...f, flags: e.target.value })} placeholder="-XX:+UseG1GC" /></div>
+          <div><Label htmlFor="st-args">{t('server-page.programArguments')}</Label><Input id="st-args" className="font-mono" disabled={!stopped} value={f.args} onChange={(e) => setF({ ...f, args: e.target.value })} placeholder="--forceUpgrade" /><p className="mt-1 text-xs text-muted">{isApp(s.software) ? t('server-page.passedAfterJarYour') : t('server-page.passedAfterJarPort')}</p></div>
+        </>)}
         {!isApp(s.software) && (
           <div className="md:col-span-2"><Label htmlFor="st-ready">{t('server-page.readyPatternOptional')}</Label>
             <Input id="st-ready" className="max-w-xl font-mono" disabled={!stopped || !can('servers.settings') || !s.readyPatternSupported} value={f.ready} onChange={(e) => setF({ ...f, ready: e.target.value })} placeholder="Done \(" />
@@ -318,7 +320,7 @@ function Settings({ s, reload, onError }: { s: ServerDto; reload: () => void; on
       </form></Card>
       <ServerIconCard s={s} reload={reload} />
       <TagsCard s={s} reload={reload} />
-      <EnvironmentCard s={s} disabled={!stopped} reload={reload} onError={onError} />
+      {!s.startSettingsHidden && <EnvironmentCard s={s} disabled={!stopped} reload={reload} onError={onError} />}
       <Card><form onSubmit={saveCrash} className="grid gap-4 md:grid-cols-4" aria-label={tx('server-page.crashRecovery')}>
         <div className="md:col-span-4"><CardTitle>{tx('server-page.crashRecovery')}</CardTitle><p className="mt-1 text-xs text-muted">{tx('server-page.whenServerExitsUnexpectedly')}</p></div>
         <div><Label htmlFor="cp">{tx('server-page.policy')}</Label><select id="cp" className={SELECT} value={crash.policy} onChange={(e) => setCrash({ ...crash, policy: e.target.value as typeof crash.policy })}><option value="NEVER">{tx('server-page.neverRestart')}</option><option value="ONCE">{tx('server-page.restartOnce')}</option><option value="RETRY_N">{tx('server-page.retryUpNTimes')}</option><option value="CONTINUOUS">{tx('server-page.keepRestartingBackOff')}</option></select></div>

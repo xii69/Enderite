@@ -9,7 +9,7 @@ import { timeAgo } from '@/lib/utils';
 import { EMPTY_FILTERS, activeFilterCount, auditExportPath, auditQuery, groupActions, summarizeMetadata, type AuditFilters, actionLabel } from '@/lib/audit';
 import { useT } from '@/components/appearance-provider';
 
-interface Row { id: string; action: string; success: boolean; targetType: string | null; targetId: string | null; ip: string | null; metadata: unknown; createdAt: string; admin: { username: string } | null }
+interface Row { id: string; action: string; success: boolean; targetType: string | null; targetId: string | null; ip: string | null; tokenName: string | null; metadata: unknown; createdAt: string; admin: { username: string } | null }
 interface Page { items: Row[]; page: number; pageSize: number; total: number }
 interface Facets { actions: string[]; admins: string[]; targetTypes: string[] }
 const PAGE_SIZE = 50;
@@ -74,7 +74,7 @@ export default function AuditPage() {
             return (
               <div key={r.id} className="grid gap-x-4 gap-y-1 px-4 py-3 text-sm sm:grid-cols-[11rem_9rem_minmax(0,1.2fr)_minmax(0,1fr)_9rem] sm:items-baseline sm:px-5">
                 <time className="text-xs text-muted" dateTime={r.createdAt} title={new Date(r.createdAt).toLocaleString()}>{new Date(r.createdAt).toLocaleString()} <span className="whitespace-nowrap">· {timeAgo(r.createdAt)}</span></time>
-                <span className="truncate text-xs">{r.admin?.username ?? <span className="text-muted">{t('audit-page.systemUnknown')}</span>}</span>
+                <span className="truncate text-xs">{r.admin?.username ?? <span className="text-muted">{t('audit-page.systemUnknown')}</span>}{r.tokenName && <span className="block truncate text-[11px] text-muted" title={r.tokenName}>{t('audit-page.withToken', { name: r.tokenName })}</span>}</span>
                 <span className="min-w-0"><span>{actionLabel(r.action)}</span><span className="ml-2 break-all font-mono text-[11px] text-muted">{r.action}</span>{!r.success && <span className="ml-2 rounded bg-danger/15 px-1.5 py-0.5 text-[11px] text-danger">{t('common.failed')}</span>}</span>
                 <span className="min-w-0 break-all text-xs text-muted">{r.targetType ? `${r.targetType}${r.targetId ? ` ${r.targetId}` : ''}` : ''}{meta && <span className="mt-0.5 block text-[11px]" title={meta}>{meta.length > 160 ? `${meta.slice(0, 160)}…` : meta}</span>}</span>
                 <span className="font-mono text-xs text-muted sm:text-right">{r.ip ?? ''}</span>

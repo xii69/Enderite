@@ -1,6 +1,8 @@
+import { HttpException } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/crypto.service';
+import { ApiKeysService } from './api-keys.service';
 import { SESSION_COOKIE } from '../common/http';
 
 /** The interactive API description (Swagger UI and its JSON/YAML), served outside Nest's guards. */
@@ -11,14 +13,13 @@ export const DOCS_PATH = /^\/api\/docs(?:[-/.]|$)/;
  * who can reach the panel has no need for. Accepts the same credentials as the API itself: a session cookie whose two-factor step
  * is done, or an API token. Disabled accounts, expired and revoked credentials are refused. Read-only, so no CSRF check.
  */
-export function docsGate(prisma: PrismaService, crypto: CryptoService) {
+export function docsGate(prisma: PrismaService, crypto: CryptoService, keys: ApiKeysService) {
   const ok = async (req: Request): Promise<boolean> => {
     const h = req.headers.authorization;
     const bearer = h?.startsWith('Bearer ') ? h.slice(7).trim() : '';
     const now = new Date();
     if (bearer) {
-      const t = await prisma.apiToken.findUnique({ where: { tokenHash: crypto.sha256(bearer) }, include: { admin: true } });
-      return !!t && !t.revokedAt && !(t.expiresAt && t.expiresAt < now) && !t.admin.disabled;
+      return keys.authenticate(bearer, req.ip ?? null).then((k) => !k.adminDisabled, (e) => { if (e instanceof HttpException) return false; throw e; });
     }
     const cookie = (req.cookies as Record<string, string> | undefined)?.[SESSION_COOKIE];
     if (!cookie) return false;

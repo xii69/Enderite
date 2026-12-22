@@ -3,6 +3,8 @@ import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/crypto.service';
 import { ALLOW_PARTIAL_MFA, AuthedRequest, IS_PUBLIC, SESSION_COOKIE } from '../common/http';
+import { setActingKey } from '../common/request-context';
+import { ApiKeysService } from './api-keys.service';
 import { ENV, Env } from '../config/env';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -17,6 +19,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    private readonly keys: ApiKeysService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -35,12 +38,9 @@ export class AuthGuard implements CanActivate {
   }
 
   private async viaToken(req: AuthedRequest, raw: string) {
-    const t = await this.prisma.apiToken.findUnique({ where: { tokenHash: this.crypto.sha256(raw) }, include: { admin: true } });
-    if (!t || t.revokedAt || (t.expiresAt && t.expiresAt < new Date())) throw new UnauthorizedException('Invalid API token');
-    if (!t.lastUsedAt || Date.now() - t.lastUsedAt.getTime() > 60_000) {
-      await this.prisma.apiToken.update({ where: { id: t.id }, data: { lastUsedAt: new Date() } });
-    }
-    req.auth = { adminId: t.adminId, username: t.admin.username, via: 'token', tokenId: t.id, mfaVerified: true };
+    const k = await this.keys.authenticate(raw, req.ip ?? null);
+    req.auth = { adminId: k.adminId, username: k.username, via: 'token', tokenId: k.limits.id, key: k.limits, mfaVerified: true };
+    setActingKey({ id: k.limits.id, name: k.limits.name });
     return true;
   }
 

@@ -45,7 +45,7 @@ export class AuditController {
     res.setHeader('content-type', 'text/csv; charset=utf-8');
     res.setHeader('content-disposition', `attachment; filename="enderite-audit-${new Date().toISOString().slice(0, 10)}.csv"`);
     res.setHeader('cache-control', 'no-store');
-    res.write('time,administrator,action,success,target type,target id,ip address,details\r\n');
+    res.write('time,administrator,action,success,target type,target id,ip address,details,api key,api key id\r\n');
     let cursor: { id: string } | undefined;
     let sent = 0;
     while (sent < EXPORT_LIMIT) {
@@ -54,7 +54,7 @@ export class AuditController {
         ...(cursor ? { cursor, skip: 1 } : {}), include: { admin: { select: { username: true } } },
       });
       if (!rows.length) break;
-      res.write(rows.map((r) => [r.createdAt.toISOString(), r.admin?.username ?? '', r.action, r.success ? 'yes' : 'no', r.targetType, r.targetId, r.ip, r.metadata].map(csvCell).join(',')).join('\r\n') + '\r\n');
+      res.write(rows.map((r) => [r.createdAt.toISOString(), r.admin?.username ?? '', r.action, r.success ? 'yes' : 'no', r.targetType, r.targetId, r.ip, r.metadata, r.tokenName, r.tokenId].map(csvCell).join(',')).join('\r\n') + '\r\n');
       sent += rows.length;
       cursor = { id: rows[rows.length - 1]!.id };
       if (rows.length < BATCH) break;

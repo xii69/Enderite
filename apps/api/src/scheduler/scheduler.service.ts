@@ -1,4 +1,5 @@
-import { BadRequestException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import type { Permission } from '@enderite/shared';
+import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { ScheduledTask } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
@@ -6,12 +7,21 @@ import { AuditService } from '../audit/audit.service';
 import { ServersService } from '../servers/servers.service';
 import { BackupsService } from '../backups/backups.service';
 import { CronError, minGapSeconds, nextRun, parseCron, validTimezone } from '../common/cron';
+import { Access, AccessService } from '../access/access.service';
+import { ApiKeysService } from '../auth/api-keys.service';
+import { withActingKey } from '../common/request-context';
 import { CreateTaskDto, TASK_ACTIONS, UpdateTaskDto } from './scheduler.dto';
 
 const MAX_TASKS = 50;
 /** A run that is more than this late (API was down, host asleep) is skipped instead of firing at a surprising time. */
 const MISSED_GRACE_MS = 5 * 60_000;
 const MIN_BACKUP_GAP_SEC = 15 * 60;
+/** A schedule is not a way around the permissions: what it does needs the same one as doing it by hand. */
+const NEEDS: Record<string, { perm: Permission; what: string }> = {
+  COMMAND: { perm: 'servers.console', what: 'send console commands' },
+  POWER: { perm: 'servers.power', what: 'start, stop or restart this server' },
+  BACKUP: { perm: 'servers.backups', what: 'make backups' },
+};
 const POWER = ['start', 'stop', 'restart', 'kill'] as const;
 
 @Injectable()
@@ -20,7 +30,7 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private running = false;
 
-  constructor(private readonly prisma: PrismaService, private readonly servers: ServersService, private readonly backups: BackupsService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly servers: ServersService, private readonly backups: BackupsService, private readonly audit: AuditService, private readonly access: AccessService, private readonly keys: ApiKeysService) {}
 
   onModuleInit() {
     if (process.env.ENDERITE_DISABLE_POLLER === 'true') return;
@@ -74,19 +84,51 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     return t;
   }
 
-  async create(serverId: string, dto: CreateTaskDto, adminId: string, ip: string | null) {
+  /** Throws unless the caller may do by hand what the task does. */
+  private async assertMay(access: Access, serverId: string, action: string) {
+    const need = NEEDS[action];
+    if (!need) return;
+    if (!this.access.has(access, [need.perm]) || !(await this.access.canServer(access, serverId))) throw new ForbiddenException(`You need the permission to ${need.what} to do that with a schedule`);
+  }
+
+  /**
+   * Why a timed run may not happen, or null. The administrator who last saved the task (and the API key they used) must still be
+   * allowed to do it. Tasks saved before this was recorded have nobody to check and keep running.
+   */
+  private async runRefusal(t: ScheduledTask): Promise<{ reason: string | null; key?: { id: string; name: string } }> {
+    if (!t.savedById) return { reason: null };
+    const again = 'Someone who may do this has to save the schedule again.';
+    let limits = null;
+    if (t.savedByTokenId) {
+      limits = await this.keys.stillValid(t.savedByTokenId);
+      if (!limits) return { reason: `Not run: the API key that saved this schedule was revoked or has expired. ${again}` };
+      if (limits.readOnly) return { reason: `Not run: the API key that saved this schedule is read-only. ${again}` };
+    }
+    const key = limits ? { id: limits.id, name: limits.name } : undefined;
+    const acc = await this.access.load(t.savedById, limits);
+    if (!acc) return { reason: `Not run: the administrator who saved this schedule no longer exists or is disabled. ${again}`, key };
+    const need = NEEDS[t.action];
+    if (!this.access.has(acc, ['servers.schedules']) || (need && !this.access.has(acc, [need.perm])) || !(await this.access.canServer(acc, t.serverId))) return { reason: `Not run: the administrator or API key that saved this schedule no longer has the permission to ${need?.what ?? 'do this'}. ${again}`, key };
+    return { reason: null, key };
+  }
+
+  async create(serverId: string, dto: CreateTaskDto, access: Access, ip: string | null) {
+    const adminId = access.adminId;
     await this.servers.getFull(serverId);
+    await this.assertMay(access, serverId, dto.action);
     if (await this.prisma.scheduledTask.count({ where: { serverId } }) >= MAX_TASKS) throw new BadRequestException(`At most ${MAX_TASKS} tasks per server`);
     const tz = dto.timezone ?? 'UTC';
     const next = this.schedule(dto.cron, tz, dto.action);
-    const t = await this.prisma.scheduledTask.create({ data: { serverId, name: dto.name, action: dto.action, cron: dto.cron.trim(), timezone: tz, payload: this.cleanPayload(dto.action, dto.payload), enabled: dto.enabled ?? true, nextRunAt: next } });
+    const t = await this.prisma.scheduledTask.create({ data: { serverId, name: dto.name, action: dto.action, cron: dto.cron.trim(), timezone: tz, payload: this.cleanPayload(dto.action, dto.payload), enabled: dto.enabled ?? true, nextRunAt: next, savedById: adminId, savedByTokenId: access.key?.id ?? null } });
     await this.audit.record({ adminId, action: 'task.create', targetType: 'server', targetId: serverId, ip, metadata: { taskId: t.id, name: t.name, cron: t.cron } });
     return this.dto(t);
   }
 
-  async update(serverId: string, taskId: string, dto: UpdateTaskDto, adminId: string, ip: string | null) {
+  async update(serverId: string, taskId: string, dto: UpdateTaskDto, access: Access, ip: string | null) {
+    const adminId = access.adminId;
     const t = await this.owned(serverId, taskId);
     const action = dto.action ?? t.action;
+    await this.assertMay(access, serverId, action);
     if (action !== t.action && !dto.payload) throw new BadRequestException('Changing the action needs the settings for the new action (payload)');
     const name = dto.name === undefined ? t.name : dto.name.trim();
     if (!name) throw new BadRequestException('The name cannot be empty');
@@ -95,7 +137,7 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     const enabled = dto.enabled ?? t.enabled;
     // the stored payload is checked again when only the schedule changes, so a task cannot be saved into a state it could not be created in
     const payload = (TASK_ACTIONS as readonly string[]).includes(action) ? this.cleanPayload(action, dto.payload ?? (t.payload as Record<string, unknown>)) : (t.payload as Prisma.InputJsonObject);
-    const u = await this.prisma.scheduledTask.update({ where: { id: t.id }, data: { name, action, cron, timezone: tz, enabled, payload, nextRunAt: enabled ? next : null } });
+    const u = await this.prisma.scheduledTask.update({ where: { id: t.id }, data: { name, action, cron, timezone: tz, enabled, payload, nextRunAt: enabled ? next : null, savedById: adminId, savedByTokenId: access.key?.id ?? null } });
     await this.audit.record({ adminId, action: 'task.update', targetType: 'server', targetId: serverId, ip, metadata: { taskId, fields: Object.keys(dto) } });
     return this.dto(u);
   }
@@ -106,9 +148,10 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
     await this.audit.record({ adminId, action: 'task.delete', targetType: 'server', targetId: serverId, ip, metadata: { taskId, name: t.name } });
   }
 
-  async runNow(serverId: string, taskId: string, adminId: string, ip: string | null) {
+  async runNow(serverId: string, taskId: string, access: Access, ip: string | null) {
     const t = await this.owned(serverId, taskId);
-    return this.dto(await this.execute(t, adminId, ip));
+    await this.assertMay(access, serverId, t.action);
+    return this.dto(await this.execute(t, access.adminId, ip));
   }
 
   async history(serverId: string, taskId: string) {
@@ -144,16 +187,18 @@ export class SchedulerService implements OnModuleInit, OnModuleDestroy {
             await this.audit.record({ action: 'task.run', targetType: 'task', targetId: task.id, success: false, metadata: { status: 'skipped', name: task.name } });
             continue;
           }
-          await this.execute(task, null, null);
+          const { reason, key } = await this.runRefusal(task);
+          await withActingKey(key, () => this.execute(task, null, null, reason));
         } catch (e) { this.log.warn(`scheduled task ${task.id} (${task.name}) could not be completed: ${(e as Error).message}`); }
       }
     } finally { this.running = false; }
   }
 
-  private async execute(t: ScheduledTask, adminId: string | null, ip: string | null): Promise<ScheduledTask> {
+  private async execute(t: ScheduledTask, adminId: string | null, ip: string | null, refusal: string | null = null): Promise<ScheduledTask> {
     const p = t.payload as Record<string, unknown>;
     let status = 'ok', error: string | null = null;
     try {
+      if (refusal) throw new Error(refusal);
       if (t.action === 'COMMAND') await this.servers.sendCommand(t.serverId, String(p.command), adminId, ip);
       else if (t.action === 'POWER') await this.servers.power(t.serverId, p.action as 'start', adminId, ip, { kind: 'schedule', label: t.name });
       else if (t.action === 'BACKUP') {

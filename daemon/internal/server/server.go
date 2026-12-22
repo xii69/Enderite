@@ -4,7 +4,9 @@ package server
 import (
 	"context"
 	"crypto/ed25519"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,7 +32,7 @@ import (
 	"github.com/xii69/enderite/daemon/internal/system"
 )
 
-const ProtocolVersion = 25 // 25: a server folder whose disk image is not mounted is refused (409) for files, SFTP, uploads, installs, plugins, modpacks, the shell and new backups, and status reports diskDetached. 24: Spec.maxConnections for MariaDB containers (PUT /v1/services/{id}; 0 = MariaDB's own default, 10-10000 otherwise; older daemons reject the unknown field). 23: DELETE /v1/storage/backups/{id} (remove the backups of a server that no longer exists). 22: storage analysis (GET /v1/storage, POST /v1/storage/scan, POST /v1/storage/docker/prune). 21: built-in SFTP (GET /v1/sftp, GET/PUT/DELETE /v1/servers/{id}/sftp; the node serves SFTP only when "sftpListen" is set, the panel pushes a PBKDF2 verifier per server, never the password). 20: POST /v1/servers/{id}/plugins/inspect (checksums and descriptor of jars in plugins/ or mods/), so the panel can recognise installed jars in repositories. 19: console history of the previous run (beforeRun) and the last N lines of the current run (runTail), for the panel's configurable console history. 18: Spec.readyPattern (the console line that means "ready"), and the ready state is remembered for the whole run instead of read from the last 300 log lines. 17: Spec.app (a plain Java program may be given --port, --host and similar options after the jar). 16: POST /v1/servers/{id}/shell (one command in the server folder, in a throw-away container; a job whose log is the output and whose detail is {exitCode,timedOut,truncated}). 15: import inbox (GET /v1/import, POST /v1/import/inspect, DELETE /v1/import/{name}, POST /v1/servers/{id}/files/import) and extract "strip". 14: GET /v1/servers/{id}/disk (disk use by folder). 13: Spec.fonts (image with fontconfig/fonts built on the node), the ensure answer reports {fonts, warning}. 12: 12: Spec.tmpMb (size of /tmp), /tmp can execute native libraries, memory breakdown in the stats (anonBytes, fileBytes, shmemBytes, kernelBytes). 11: GET /v1/servers/{id}/listening (ports the running server has open). 10: file-manager zip/extract/copy jobs and streamed zip downloads (/v1/servers/{id}/files/{zip,extract,copy}). 9: database containers (/v1/services: MariaDB, Redis). 8: managed Java runtimes (GET/PUT/DELETE /v1/java), Spec.javaRuntime, program arguments after the jar. 7: mod loader installs (install kind "installer", argument-file launch), mods/ plugin dir, modpack job, backup upload (server transfer), quotad hard disk limits. 6: signed daemon self-update (PUT /v1/update/daemon), secret rotation (POST /v1/secret)
+const ProtocolVersion = 26 // 26: GET files/content returns sha256 and takes offset/length, PUT files/content takes expectedSha256 (409 when the file changed); POST command takes waitMs and returns the lines printed meanwhile; GET /v1/servers/{id}/logs/files and /logs/files/{name}, GET files/grep; copies kept before an upload, extraction or deletion replaces files ("keep", an id chosen by the panel) with GET /v1/servers/{id}/copies, GET and DELETE copies/{copy} and POST copies/{copy}/restore. 25: a server folder whose disk image is not mounted is refused (409) for files, SFTP, uploads, installs, plugins, modpacks, the shell and new backups, and status reports diskDetached. 24: Spec.maxConnections for MariaDB containers (PUT /v1/services/{id}; 0 = MariaDB's own default, 10-10000 otherwise; older daemons reject the unknown field). 23: DELETE /v1/storage/backups/{id} (remove the backups of a server that no longer exists). 22: storage analysis (GET /v1/storage, POST /v1/storage/scan, POST /v1/storage/docker/prune). 21: built-in SFTP (GET /v1/sftp, GET/PUT/DELETE /v1/servers/{id}/sftp; the node serves SFTP only when "sftpListen" is set, the panel pushes a PBKDF2 verifier per server, never the password). 20: POST /v1/servers/{id}/plugins/inspect (checksums and descriptor of jars in plugins/ or mods/), so the panel can recognise installed jars in repositories. 19: console history of the previous run (beforeRun) and the last N lines of the current run (runTail), for the panel's configurable console history. 18: Spec.readyPattern (the console line that means "ready"), and the ready state is remembered for the whole run instead of read from the last 300 log lines. 17: Spec.app (a plain Java program may be given --port, --host and similar options after the jar). 16: POST /v1/servers/{id}/shell (one command in the server folder, in a throw-away container; a job whose log is the output and whose detail is {exitCode,timedOut,truncated}). 15: import inbox (GET /v1/import, POST /v1/import/inspect, DELETE /v1/import/{name}, POST /v1/servers/{id}/files/import) and extract "strip". 14: GET /v1/servers/{id}/disk (disk use by folder). 13: Spec.fonts (image with fontconfig/fonts built on the node), the ensure answer reports {fonts, warning}. 12: 12: Spec.tmpMb (size of /tmp), /tmp can execute native libraries, memory breakdown in the stats (anonBytes, fileBytes, shmemBytes, kernelBytes). 11: GET /v1/servers/{id}/listening (ports the running server has open). 10: file-manager zip/extract/copy jobs and streamed zip downloads (/v1/servers/{id}/files/{zip,extract,copy}). 9: database containers (/v1/services: MariaDB, Redis). 8: managed Java runtimes (GET/PUT/DELETE /v1/java), Spec.javaRuntime, program arguments after the jar. 7: mod loader installs (install kind "installer", argument-file launch), mods/ plugin dir, modpack job, backup upload (server transfer), quotad hard disk limits. 6: signed daemon self-update (PUT /v1/update/daemon), secret rotation (POST /v1/secret)
 
 type Deps struct {
 	Ctx       context.Context // cancelled on shutdown; install jobs derive from it
@@ -813,13 +815,26 @@ func New(d Deps) http.Handler {
 		}
 		var body struct {
 			Command string `json:"command"`
+			WaitMs  int    `json:"waitMs"`
 		}
 		if err := decode(r, &body); err != nil {
 			fail(w, err)
 			return
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second+servers.MaxCommandWait)
 		defer cancel()
+		if body.WaitMs > 0 {
+			lines, more, err := d.Servers.CommandOutput(ctx, id, body.Command, time.Duration(body.WaitMs)*time.Millisecond)
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			if lines == nil {
+				lines = []string{}
+			}
+			writeJSON(w, 200, map[string]any{"ok": true, "lines": lines, "truncated": more})
+			return
+		}
 		if err := d.Servers.Command(ctx, id, body.Command); err != nil {
 			fail(w, err)
 			return
@@ -857,7 +872,20 @@ func New(d Deps) http.Handler {
 		if !validID(w, id) {
 			return
 		}
-		fc, err := d.Servers.ReadFile(id, r.URL.Query().Get("path"))
+		q := r.URL.Query()
+		var fc *servers.FileContent
+		var err error
+		if q.Has("offset") || q.Has("length") {
+			off, e1 := strconv.ParseInt(q.Get("offset"), 10, 64)
+			n, e2 := strconv.ParseInt(q.Get("length"), 10, 64)
+			if e1 != nil || e2 != nil {
+				fail(w, errors.New("offset and length must be whole numbers"))
+				return
+			}
+			fc, err = d.Servers.ReadFilePart(id, q.Get("path"), off, n)
+		} else {
+			fc, err = d.Servers.ReadFile(id, q.Get("path"))
+		}
 		if err != nil {
 			fail(w, err)
 			return
@@ -870,18 +898,20 @@ func New(d Deps) http.Handler {
 			return
 		}
 		var body struct {
-			Content string `json:"content"`
+			Content        string `json:"content"`
+			ExpectedSHA256 string `json:"expectedSha256"`
 		}
 		if err := decode(r, &body); err != nil {
 			fail(w, err)
 			return
 		}
-		n, err := d.Servers.WriteFile(id, r.URL.Query().Get("path"), []byte(body.Content))
+		n, err := d.Servers.WriteFileIf(id, r.URL.Query().Get("path"), []byte(body.Content), strings.ToLower(body.ExpectedSHA256))
 		if err != nil {
 			fail(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]int64{"size": n})
+		sum := sha256.Sum256([]byte(body.Content))
+		writeJSON(w, 200, map[string]any{"size": n, "sha256": hex.EncodeToString(sum[:])})
 	})
 	mux.HandleFunc("PUT /v1/servers/{id}/files/upload", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -893,12 +923,15 @@ func New(d Deps) http.Handler {
 			fail(w, errors.New("a streamed upload with a declared body hash is required"))
 			return
 		}
-		n, err := d.Servers.UploadFile(id, r.URL.Query().Get("path"), hb)
+		n, kept, err := d.Servers.UploadFile(id, r.URL.Query().Get("path"), hb, r.URL.Query().Get("keep"))
 		if err != nil {
 			fail(w, err)
 			return
 		}
-		writeJSON(w, 200, map[string]int64{"size": n})
+		writeJSON(w, 200, struct {
+			Size int64 `json:"size"`
+			servers.KeptCopy
+		}{n, kept})
 	})
 	mux.HandleFunc("GET /v1/servers/{id}/files/download", func(w http.ResponseWriter, r *http.Request) {
 		id := r.PathValue("id")
@@ -959,11 +992,128 @@ func New(d Deps) http.Handler {
 		if !validID(w, id) {
 			return
 		}
-		if err := d.Servers.DeleteFile(id, r.URL.Query().Get("path")); err != nil {
+		kept, err := d.Servers.DeleteFile(id, r.URL.Query().Get("path"), r.URL.Query().Get("keep"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, struct {
+			OK bool `json:"ok"`
+			servers.KeptCopy
+		}{true, kept})
+	})
+
+	// Copies kept before files were replaced or removed (protocol 26).
+	mux.HandleFunc("GET /v1/servers/{id}/copies", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !validID(w, id) {
+			return
+		}
+		l, err := d.Servers.ListCopies(id)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"copies": l})
+	})
+	mux.HandleFunc("GET /v1/servers/{id}/copies/{copy}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !validID(w, id) {
+			return
+		}
+		c, files, more, err := d.Servers.CopyFiles(id, r.PathValue("copy"))
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"copy": c, "files": files, "truncated": more})
+	})
+	mux.HandleFunc("DELETE /v1/servers/{id}/copies/{copy}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !validID(w, id) {
+			return
+		}
+		if err := d.Servers.DeleteCopy(id, r.PathValue("copy")); err != nil {
 			fail(w, err)
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
+	})
+	mux.HandleFunc("POST /v1/servers/{id}/copies/{copy}/restore", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !validID(w, id) {
+			return
+		}
+		var req struct {
+			Paths     []string `json:"paths"`
+			Overwrite bool     `json:"overwrite"`
+			Keep      string   `json:"keep"`
+		}
+		if err := decode(r, &req); err != nil {
+			fail(w, err)
+			return
+		}
+		res, err := d.Servers.RestoreCopy(id, r.PathValue("copy"), req.Paths, req.Overwrite, req.Keep)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, res)
+	})
+
+	// The server's own log files and text search (protocol 26).
+	mux.HandleFunc("GET /v1/servers/{id}/logs/files", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !validID(w, id) {
+			return
+		}
+		l, err := d.Servers.LogFiles(id)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string]any{"files": l})
+	})
+	mux.HandleFunc("GET /v1/servers/{id}/logs/files/{name}", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !validID(w, id) {
+			return
+		}
+		q := r.URL.Query()
+		rg := servers.LogRange{From: -1, To: -1}
+		rg.FromLine, _ = strconv.Atoi(q.Get("fromLine"))
+		rg.Lines, _ = strconv.Atoi(q.Get("lines"))
+		var err error
+		if v := q.Get("from"); v != "" {
+			rg.From, err = servers.ParseClock(v, false)
+		}
+		if v := q.Get("to"); v != "" && err == nil {
+			rg.To, err = servers.ParseClock(v, true)
+		}
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		p, err := d.Servers.ReadLog(r.Context(), id, r.PathValue("name"), rg)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, p)
+	})
+	mux.HandleFunc("GET /v1/servers/{id}/files/grep", func(w http.ResponseWriter, r *http.Request) {
+		id := r.PathValue("id")
+		if !validID(w, id) {
+			return
+		}
+		q := r.URL.Query()
+		max, _ := strconv.Atoi(q.Get("max"))
+		res, err := d.Servers.Grep(r.Context(), id, q.Get("path"), q.Get("q"), q.Get("glob"), q.Get("ignoreCase") == "1", max)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		writeJSON(w, 200, res)
 	})
 
 	// File-manager archive operations (protocol 10). Zip/extract/copy run as jobs because they can take minutes.
@@ -1022,13 +1172,14 @@ func New(d Deps) http.Handler {
 			Dest      string `json:"dest"`
 			Overwrite bool   `json:"overwrite"`
 			Strip     bool   `json:"strip"`
+			Keep      string `json:"keep"`
 		}
 		if err := decode(r, &req); err != nil {
 			fail(w, err)
 			return
 		}
 		fileJob("files:extract", func(j *jobs.Job, p func(int64, int64)) (any, error) {
-			res, err := d.Servers.ExtractStrip(id, req.Path, req.Dest, req.Overwrite, req.Strip, p)
+			res, err := d.Servers.ExtractStrip(id, req.Path, req.Dest, req.Overwrite, req.Strip, req.Keep, p)
 			return res, err
 		})(w, r, id)
 	})

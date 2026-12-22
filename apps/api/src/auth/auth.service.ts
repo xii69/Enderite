@@ -1,3 +1,4 @@
+import type { Permission } from '@enderite/shared';
 import { BadRequestException, ForbiddenException, Inject, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import * as argon2 from 'argon2';
 import { newTotpSecret, totpCheck, totpKeyUri } from './totp';
@@ -5,6 +6,9 @@ import * as QRCode from 'qrcode';
 import { createHash, randomBytes } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { CryptoService } from '../common/crypto.service';
+import { AccessService } from '../access/access.service';
+import { cleanEntries } from '../access/ip-policy';
+import type { CreateTokenDto } from './auth.dto';
 import { AuditService } from '../audit/audit.service';
 import { RateLimitService } from './rate-limit.service';
 import { ENV, Env } from '../config/env';
@@ -29,6 +33,7 @@ export class AuthService {
     private readonly crypto: CryptoService,
     private readonly audit: AuditService,
     private readonly limiter: RateLimitService,
+    private readonly access: AccessService,
     @Inject(ENV) private readonly env: Env,
   ) {
     this.dummyHash = argon2.hash('enderite-dummy-password', { type: argon2.argon2id });
@@ -226,15 +231,33 @@ export class AuthService {
     await this.audit.record({ adminId, action: 'auth.session_revoke', targetType: 'session', targetId: id, ip: c.ip });
   }
 
-  listTokens(adminId: string) {
-    return this.prisma.apiToken.findMany({
-      where: { adminId, revokedAt: null },
-      orderBy: { createdAt: 'desc' },
-      select: { id: true, name: true, prefix: true, scopes: true, lastUsedAt: true, expiresAt: true, createdAt: true },
-    });
+  /** null permissions or servers: no limit of its own. */
+  private tokenDto<T extends { allPermissions: boolean; permissions: string[]; allServers: boolean; serverIds: string[] }>({ allPermissions, allServers, ...t }: T) {
+    return { ...t, permissions: allPermissions ? null : t.permissions, serverIds: allServers ? null : t.serverIds };
   }
 
-  async createToken(adminId: string, dto: { name: string; expiresInDays?: number; scopes?: string[] }, c: ClientInfo) {
+  async listTokens(adminId: string) {
+    const rows = await this.prisma.apiToken.findMany({
+      where: { adminId, revokedAt: null },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, prefix: true, scopes: true, allPermissions: true, permissions: true, allServers: true, serverIds: true, readOnly: true, allowedIps: true, lastUsedAt: true, expiresAt: true, createdAt: true },
+    });
+    return rows.map((t) => this.tokenDto(t));
+  }
+
+  async createToken(adminId: string, dto: CreateTokenDto, c: ClientInfo) {
+    const access = await this.access.load(adminId);
+    if (!access) throw new ForbiddenException('This account is disabled');
+    const permissions = dto.permissions && [...new Set(dto.permissions)];
+    const beyond = permissions?.filter((p) => !access.permissions.has(p as Permission)) ?? [];
+    if (beyond.length) throw new BadRequestException(`You do not have these permissions yourself, so a key cannot have them: ${beyond.join(', ')}`);
+    const serverIds = dto.serverIds && [...new Set(dto.serverIds.map((s) => s.toLowerCase()))];
+    if (serverIds) {
+      const known = new Set((await this.prisma.server.findMany({ where: { id: { in: serverIds } }, select: { id: true } })).map((s) => s.id));
+      for (const id of serverIds) if (!known.has(id) || !(await this.access.canServer(access, id))) throw new BadRequestException(`There is no server ${id} that you have access to`);
+    }
+    const ips = cleanEntries(dto.allowedIps ?? []);
+    if (ips.bad !== null || (dto.allowedIps && !ips.entries.length)) throw new BadRequestException(`"${ips.bad ?? ''}" is not an IP address or range (use for example 203.0.113.7, 203.0.113.0/24 or 2001:db8::/32)`);
     const raw = `end_${this.crypto.token(32)}`;
     const row = await this.prisma.apiToken.create({
       data: {
@@ -242,12 +265,17 @@ export class AuthService {
         name: dto.name,
         prefix: raw.slice(0, 12),
         tokenHash: this.crypto.sha256(raw),
-        scopes: dto.scopes ?? ['*'],
+        scopes: ['*'],
+        allPermissions: !permissions, permissions: permissions ?? [],
+        allServers: !serverIds, serverIds: serverIds ?? [],
+        readOnly: dto.readOnly ?? false,
+        allowedIps: ips.entries,
         expiresAt: dto.expiresInDays ? new Date(Date.now() + dto.expiresInDays * 86400_000) : null,
       },
     });
-    await this.audit.record({ adminId, action: 'token.create', targetType: 'api_token', targetId: row.id, ip: c.ip, metadata: { name: dto.name } });
-    return { id: row.id, name: row.name, prefix: row.prefix, expiresAt: row.expiresAt, token: raw };
+    await this.audit.record({ adminId, action: 'token.create', targetType: 'api_token', targetId: row.id, ip: c.ip, metadata: { name: dto.name, ...(permissions ? { permissions } : {}), ...(serverIds ? { serverIds } : {}), ...(row.readOnly ? { readOnly: true } : {}), ...(ips.entries.length ? { allowedIps: ips.entries } : {}), ...(row.expiresAt ? { expiresAt: row.expiresAt.toISOString() } : {}) } });
+    const { permissions: p, serverIds: s, readOnly, allowedIps } = this.tokenDto(row);
+    return { id: row.id, name: row.name, prefix: row.prefix, expiresAt: row.expiresAt, permissions: p, serverIds: s, readOnly, allowedIps, token: raw };
   }
 
   async revokeToken(adminId: string, id: string, c: ClientInfo) {

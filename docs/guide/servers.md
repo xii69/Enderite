@@ -126,7 +126,7 @@ JVM flags are checked against an allow-list: no agents other than a plain `-java
 ## Templates and schedules
 
 - **Templates:** **Settings → Save as template** stores a server's configuration (no files). Create new servers from it with **New server** or the **Templates** page. Port and RCON settings are not copied.
-- **Schedules:** run a command, a power action or a backup on a cron timetable, in a time zone you choose, with a history of each run.
+- **Schedules:** run a command, a power action or a backup on a cron timetable, in a time zone you choose, with a history of each run. You need the permission for what the schedule does (console, power or backups), and so does the administrator or API token that last saved it each time it runs; otherwise the run fails and its history says why.
   For example `0 4 * * *` runs every day at 04:00. Use **Edit** on a task to change its name, timetable, time zone or settings, or even what it does, without deleting it; its history stays. **Pause** keeps a task but stops it from running.
 
 ## Updating the server software

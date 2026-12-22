@@ -1,12 +1,15 @@
 import { HttpAdapterHost } from '@nestjs/core';
-import { Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
-import type { IncomingMessage } from 'node:http';
+import { HttpException, Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
+import { STATUS_CODES, type IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { createInterface } from 'node:readline';
 import { WebSocket, WebSocketServer } from 'ws';
 import { ENV, Env } from '../config/env';
 import { CryptoService } from '../common/crypto.service';
-import { AccessService } from '../access/access.service';
+import { AccessService, KeyLimits } from '../access/access.service';
+import { IpPolicyService } from '../access/ip-policy.service';
+import { ApiKeysService } from '../auth/api-keys.service';
+import { withActingKey } from '../common/request-context';
 import { PrismaService } from '../prisma/prisma.service';
 import { SESSION_COOKIE } from '../common/http';
 import { NodesService } from '../nodes/nodes.service';
@@ -29,7 +32,7 @@ export function parseHistory(url: string): ConsoleHistory {
   return { current: num('current', 200), previous: num('previous', 0) };
 }
 
-interface Who { adminId: string; username: string; sessionId?: string; tokenId?: string }
+interface Who { adminId: string; username: string; sessionId?: string; tokenId?: string; key?: KeyLimits; ip?: string | null }
 /** How long a console may run on a permission check before it is repeated. */
 const RECHECK_MS = 15_000;
 
@@ -42,6 +45,18 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return out;
 }
 
+/**
+ * The visitor's address, worked out the way Express does it for the HTTP API: starting at the connection itself, each address
+ * that is a trusted proxy is replaced by the one it reports in X-Forwarded-For.
+ */
+export function upgradeIp(req: Pick<IncomingMessage, 'headers' | 'socket'>, trust: (addr: string, hop: number) => boolean): string | null {
+  const header = req.headers['x-forwarded-for'];
+  const reported = (Array.isArray(header) ? header.join(',') : header ?? '').split(',').map((s) => s.trim()).filter(Boolean).reverse();
+  let addr = req.socket.remoteAddress ?? null;
+  for (let hop = 0; addr !== null && hop < reported.length && trust(addr, hop); hop++) addr = reported[hop]!;
+  return addr;
+}
+
 const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); signal.addEventListener('abort', () => { clearTimeout(t); r(); }, { once: true }); });
 
 /**
@@ -50,6 +65,8 @@ const sleep = (ms: number, signal: AbortSignal) => new Promise<void>((r) => { co
  * Authentication is the same as the REST API (session cookie with a verified second factor, or a Bearer API token).
  * Browsers always send `Origin` on WebSocket handshakes and cookie sessions must match the panel origin, which blocks
  * cross-site WebSocket hijacking (there is no CSRF header on a WebSocket).
+ *
+ * The IP access policy and the limits of an API key apply here too; a read-only key can watch but not send commands.
  *
  * Server → client: {type:"line",line} | {type:"error",message} | {type:"ready"}.   Client → server: {type:"command",command}.
  */
@@ -67,6 +84,8 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly access: AccessService,
     private readonly servers: ServersService,
     private readonly nodes: NodesService,
+    private readonly keys: ApiKeysService,
+    private readonly ipPolicy: IpPolicyService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -96,36 +115,50 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
     socket.destroy();
   }
 
-  private async authenticate(req: IncomingMessage): Promise<Who | { status: number; text: string }> {
+  private async authenticate(req: IncomingMessage, ip: string | null): Promise<Who | { status: number; text: string }> {
     const auth = req.headers.authorization;
     if (auth?.startsWith('Bearer ')) {
-      const t = await this.prisma.apiToken.findUnique({ where: { tokenHash: this.crypto.sha256(auth.slice(7).trim()) }, include: { admin: true } });
-      if (!t || t.revokedAt || (t.expiresAt && t.expiresAt < new Date())) return { status: 401, text: 'Unauthorized' };
-      return { adminId: t.adminId, username: t.admin.username, tokenId: t.id };
+      try {
+        const k = await this.keys.authenticate(auth.slice(7).trim(), ip);
+        return { adminId: k.adminId, username: k.username, tokenId: k.limits.id, key: k.limits, ip };
+      } catch (e) {
+        if (!(e instanceof HttpException)) throw e;
+        const status = e.getStatus();
+        return { status, text: STATUS_CODES[status] ?? 'Error' };
+      }
     }
     if (req.headers.origin !== this.env.panelOrigin) return { status: 403, text: 'Forbidden' };
     const raw = parseCookies(req.headers.cookie)[SESSION_COOKIE];
     if (!raw) return { status: 401, text: 'Unauthorized' };
     const s = await this.prisma.session.findUnique({ where: { tokenHash: this.crypto.sha256(raw) }, include: { admin: true } });
     if (!s || s.revokedAt || s.expiresAt < new Date() || !s.mfaVerified) return { status: 401, text: 'Unauthorized' };
-    return { adminId: s.adminId, username: s.admin.username, sessionId: s.id };
+    return { adminId: s.adminId, username: s.admin.username, sessionId: s.id, ip };
   }
 
   /**
    * A console stays open for hours, so the credential and the permission are checked again while it runs: signing out,
-   * revoking the token, disabling the administrator or taking the server away closes it within seconds.
+   * revoking the token, disabling the administrator, taking the server away or no longer allowing the address closes it within seconds.
    */
   async stillAllowed(who: Who, serverId: string): Promise<boolean> {
     const now = new Date();
+    if (who.ip !== undefined && !(await this.ipPolicy.allows(who.ip, `/api/v1/servers/${serverId}/console`, null))) return false;
+    let key: KeyLimits | null = null;
     if (who.sessionId) {
       const s = await this.prisma.session.findUnique({ where: { id: who.sessionId }, select: { revokedAt: true, expiresAt: true, mfaVerified: true } });
       if (!s || s.revokedAt || s.expiresAt < now || !s.mfaVerified) return false;
     } else if (who.tokenId) {
-      const t = await this.prisma.apiToken.findUnique({ where: { id: who.tokenId }, select: { revokedAt: true, expiresAt: true } });
-      if (!t || t.revokedAt || (t.expiresAt && t.expiresAt < now)) return false;
+      key = await this.keys.stillValid(who.tokenId, who.ip);
+      if (!key) return false;
     } else return false;
-    const acc = await this.access.load(who.adminId);
+    const acc = await this.access.load(who.adminId, key);
     return !!acc && this.access.has(acc, ['servers.console']) && (await this.access.canServer(acc, serverId));
+  }
+
+  private ipOf(req: IncomingMessage): string | null {
+    // the same trust setting Express uses for the HTTP API ('trust proxy' in bootstrap.ts)
+    const app = this.host.httpAdapter.getInstance() as { get?: (name: string) => unknown };
+    const trust = app.get?.('trust proxy fn');
+    return upgradeIp(req, typeof trust === 'function' ? (trust as (addr: string, hop: number) => boolean) : () => false);
   }
 
   private async onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
@@ -133,15 +166,17 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
     if (!m) return; // not ours; leave it for other upgrade handlers
     socket.on('error', () => socket.destroy());
     try {
-      const who = await this.authenticate(req);
+      const ip = this.ipOf(req);
+      if (!(await this.ipPolicy.allows(ip, (req.url ?? '').split('?')[0]!, req.headers['user-agent'] ?? null))) return this.reject(socket, 403, 'Forbidden');
+      const who = await this.authenticate(req, ip);
       if ('status' in who) return this.reject(socket, who.status, who.text);
       const id = m[1]!.toLowerCase();
       const server = await this.prisma.server.findUnique({ where: { id }, select: { id: true } });
       if (!server) return this.reject(socket, 404, 'Not Found');
-      const acc = await this.access.load(who.adminId);
+      const acc = await this.access.load(who.adminId, who.key ?? null);
       if (!acc || !this.access.has(acc, ['servers.console']) || !(await this.access.canServer(acc, id))) return this.reject(socket, 403, 'Forbidden');
       if (this.wss.clients.size >= MAX_TOTAL || (this.perServer.get(id) ?? 0) >= MAX_PER_SERVER) return this.reject(socket, 429, 'Too Many Requests');
-      this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, id, who, req.socket.remoteAddress ?? null, parseHistory(req.url ?? '')));
+      this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, id, who, ip, parseHistory(req.url ?? '')));
     } catch (e) {
       this.log.error(`console upgrade failed: ${(e as Error).message}`);
       this.reject(socket, 500, 'Internal Server Error');
@@ -185,10 +220,11 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
       let msg: { type?: string; command?: unknown };
       try { msg = JSON.parse(data.toString()) as typeof msg; } catch { return send({ type: 'error', message: 'Invalid message' }); }
       if (msg.type !== 'command' || typeof msg.command !== 'string') return send({ type: 'error', message: 'Unknown message type' });
+      if (who.key?.readOnly) return send({ type: 'error', message: 'This API key is read-only: it can watch the console but not send commands' });
       if (tokens < 1) return send({ type: 'error', message: 'Too many commands; slow down' });
       tokens -= 1;
       const command = msg.command;
-      void recheck(2000).then((ok) => { if (ok) return this.servers.sendCommand(serverId, command, who.adminId, ip); }).catch((e: Error) => send({ type: 'error', message: e.message }));
+      void recheck(2000).then((ok) => { if (ok) return withActingKey(who.key && { id: who.key.id, name: who.key.name }, () => this.servers.sendCommand(serverId, command, who.adminId, ip)); }).catch((e: Error) => send({ type: 'error', message: e.message }));
     });
 
     send({ type: 'ready' });

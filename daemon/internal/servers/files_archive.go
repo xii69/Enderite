@@ -34,6 +34,7 @@ type ExtractResult struct {
 	Dirs    int   `json:"dirs"`
 	Bytes   int64 `json:"bytes"`
 	Skipped int   `json:"skipped"` // links, special files and entries Enderite does not create
+	KeptCopy
 }
 
 type progressFn func(done, total int64)
@@ -408,7 +409,7 @@ func walkArchive(root *os.Root, archive string, fn func(e archiveEntry, r io.Rea
 
 // Extract unpacks archive into destDir. Without overwrite, extraction is refused up front if any file already exists.
 func (m *Manager) Extract(id, archive, destDir string, overwrite bool, p progressFn) (ExtractResult, error) {
-	return m.ExtractStrip(id, archive, destDir, overwrite, false, p)
+	return m.ExtractStrip(id, archive, destDir, overwrite, false, "", p)
 }
 
 // findWrapper returns the single top-level folder that every entry of the archive lives in, or "" when there is none
@@ -456,10 +457,14 @@ func walkStripped(root *os.Root, archive, top string, fn func(e archiveEntry, r 
 }
 
 // ExtractStrip is Extract; with strip, a single top-level folder that holds the whole archive is dropped, so a zip of
-// "myserver/…" lands as the server's own files.
-func (m *Manager) ExtractStrip(id, archive, destDir string, overwrite, strip bool, p progressFn) (ExtractResult, error) {
+// "myserver/…" lands as the server's own files. With a copy id (keep), files it replaces are kept first.
+func (m *Manager) ExtractStrip(id, archive, destDir string, overwrite, strip bool, keep string, p progressFn) (ExtractResult, error) {
 	var res ExtractResult
-	archive, err := CleanPath(archive)
+	k, err := m.newKeeper(id, keep, "extract")
+	if err != nil {
+		return res, err
+	}
+	archive, err = CleanPath(archive)
 	if err != nil {
 		return res, err
 	}
@@ -571,7 +576,12 @@ func (m *Manager) ExtractStrip(id, archive, destDir string, overwrite, strip boo
 			}
 			return err
 		}
-		if err := renameInRoot(root, tmp, target); err != nil {
+		l := m.writeLock(root)
+		l.Lock()
+		k.keepFile(root, target)
+		err = renameInRoot(root, tmp, target)
+		l.Unlock()
+		if err != nil {
 			_ = root.Remove(tmp)
 			return err
 		}
@@ -580,6 +590,7 @@ func (m *Manager) ExtractStrip(id, archive, destDir string, overwrite, strip boo
 		addProgress(p, &done, total, w)
 		return nil
 	})
+	res.KeptCopy = k.finish()
 	return res, err
 }
 

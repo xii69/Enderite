@@ -56,11 +56,11 @@ export class TemplatesService {
     return out;
   }
 
-  async fromServer(serverId: string, dto: FromServerDto, adminId: string, ip: string | null) {
+  async fromServer(serverId: string, dto: FromServerDto, adminId: string, ip: string | null, withFlags = true) {
     const s = await this.servers.getFull(serverId);
     let properties: Record<string, string> = {};
     try { const f = await this.files.read(serverId, 'server.properties'); if (!f.binary) properties = parseProperties(f.content); } catch { /* proxy or never started: no server.properties */ }
-    const t = await this.prisma.template.create({ data: { name: dto.name, description: dto.description, software: s.software, mcVersion: s.mcVersion, memoryMb: s.memoryMb, cpuPercent: s.cpuPercent, diskMb: s.diskMb, javaVersion: s.javaVersion, jvmFlags: s.jvmFlags, properties } });
+    const t = await this.prisma.template.create({ data: { name: dto.name, description: dto.description, software: s.software, mcVersion: s.mcVersion, memoryMb: s.memoryMb, cpuPercent: s.cpuPercent, diskMb: s.diskMb, javaVersion: s.javaVersion, jvmFlags: withFlags ? s.jvmFlags : [], properties } });
     await this.audit.record({ adminId, action: 'template.create', targetType: 'template', targetId: t.id, ip, metadata: { name: t.name, fromServer: serverId } });
     return this.dto(t);
   }

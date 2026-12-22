@@ -116,7 +116,12 @@ func (m *Manager) Supervise(ctx context.Context) {
 	}
 	t := time.NewTicker(every)
 	defer t.Stop()
+	var swept time.Time
 	for {
+		if time.Since(swept) > copiesSweepEvery {
+			swept = time.Now()
+			m.sweepCopies()
+		}
 		ids := m.serverIDs()
 		for _, id := range ids {
 			ins, err := m.Docker.Inspect(ctx, ContainerName(id))

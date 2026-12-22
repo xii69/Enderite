@@ -45,6 +45,14 @@ type Manager struct {
 	ready map[string]readyMark
 	// trims: per server, a pending "give freed space back" request after files were deleted (see trimSoon).
 	trims map[string]*time.Timer
+	// writes: per server folder, held from the last check of a file until its replacement is in place (see writeAtomicThen).
+	writes map[string]*sync.Mutex
+	// searches limits how many text searches run at once on the node.
+	searches chan struct{}
+
+	// CopyMaxBytes and CopiesMaxBytes cap the copies kept before files are replaced (see filecopies.go), and LogScanBytes how much
+	// of a log file is read (see logfiles.go). 0: the defaults; tests lower them.
+	CopyMaxBytes, CopiesMaxBytes, LogScanBytes int64
 
 	// SuperviseEvery and QuotaEvery tune Supervise (defaults 3 s and 20 s); tests shorten them.
 	SuperviseEvery, QuotaEvery time.Duration
@@ -56,7 +64,7 @@ type diskSample struct {
 }
 
 func NewManager(root, nodeID, user string, d *docker.Client) *Manager {
-	return &Manager{Root: root, NodeID: nodeID, User: user, Docker: d, locks: map[string]*sync.Mutex{}, disk: map[string]diskSample{}, peaks: map[string]peakSample{}, recs: map[string]*recorders{}, ready: map[string]readyMark{}}
+	return &Manager{Root: root, NodeID: nodeID, User: user, Docker: d, locks: map[string]*sync.Mutex{}, disk: map[string]diskSample{}, peaks: map[string]peakSample{}, recs: map[string]*recorders{}, ready: map[string]readyMark{}, writes: map[string]*sync.Mutex{}, searches: make(chan struct{}, concurrentSearches)}
 }
 
 // Lock serialises operations on one server (container changes, restores). The returned func releases it.
@@ -331,6 +339,7 @@ func (m *Manager) Delete(ctx context.Context, id string, purge bool) error {
 			return fmt.Errorf("refusing to delete %q", dir)
 		}
 		m.removeArchive(id)
+		_ = os.RemoveAll(m.copiesDir(id))
 		if m.Quota != nil {
 			if err := m.Quota.Destroy(ctx, id); err != nil {
 				return quotaErr(err)
@@ -542,6 +551,34 @@ func (m *Manager) Command(ctx context.Context, id, cmd string) error {
 		return fmt.Errorf("%w: the server is not running", ErrConflict)
 	}
 	return mapDockerErr(m.Docker.SendStdin(ctx, name, cmd))
+}
+
+// MaxCommandWait bounds how long CommandOutput listens.
+const (
+	MaxCommandWait  = 10 * time.Second
+	maxCommandLines = 1000
+)
+
+// CommandOutput sends a command and returns what the server prints in the time after it. The console does not say which line
+// answers which command, so other output of that moment is included and a slow answer is missed. more: there were too many lines.
+func (m *Manager) CommandOutput(ctx context.Context, id, cmd string, wait time.Duration) (lines []string, more bool, err error) {
+	since := time.Now()
+	if err := m.Command(ctx, id, cmd); err != nil {
+		return nil, false, err
+	}
+	select {
+	case <-time.After(min(wait, MaxCommandWait)):
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
+	}
+	lines, err = m.Docker.LogsSince(ctx, ContainerName(id), fmt.Sprintf("%d.%09d", since.Unix(), since.Nanosecond()))
+	if err != nil {
+		return nil, false, mapDockerErr(err)
+	}
+	if len(lines) > maxCommandLines {
+		return lines[:maxCommandLines], true, nil
+	}
+	return lines, false, nil
 }
 
 func mapDockerErr(err error) error {

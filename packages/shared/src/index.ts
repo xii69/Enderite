@@ -171,6 +171,7 @@ export interface ServerDto {
   icon: string | null; iconColor: string | null; iconSlot: number;
   /** the Docker networks the server is attached to (names, for grouping) */ networks: { id: string; name: string }[];
   /** the command and environment the container really starts with (read-only view) */ launchCommand: string[]; launchEnv: Record<string, string>;
+  /** true when the caller may not see how the server starts (needs servers.settings): envVars, jvmFlags, programArgs, launchCommand and launchEnv are then empty */ startSettingsHidden: boolean;
   /** a Java image with fontconfig and fonts: `supported` = the node's daemon can build it, `ok` = this container runs on it */
   fonts: { supported: boolean; ok: boolean | null; note: string | null };
   daemonProtocol: number | null;

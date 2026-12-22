@@ -13,12 +13,12 @@ import { AppearanceCard, SiteAppearanceCard } from '@/components/appearance-card
 import { CategoryIconsCard } from '@/components/category-icons-card';
 import { useT } from '@/components/appearance-provider';
 import { InstallAppCard } from '@/components/install-app';
+import { TokensCard } from '@/components/tokens-card';
 import { IpPolicyCard } from '@/components/ip-policy-card';
 import { useDialogs } from '@/components/ui/dialogs';
 import { rich } from '@/lib/i18n/rich';
 
 interface SessionRow { id: string; ip: string | null; userAgent: string | null; lastUsedAt: string; current?: boolean }
-interface TokenRow { id: string; name: string; prefix: string; lastUsedAt: string | null; expiresAt: string | null }
 
 function Section({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
   return <Card><h2 className="font-medium">{title}</h2>{desc && <p className="mb-4 mt-0.5 text-sm text-muted">{desc}</p>}{children}</Card>;
@@ -145,33 +145,6 @@ function LoginHistorySection() {
   );
 }
 
-function TokensSection() {
-  const { t: tx } = useT();
-  const [rows, setRows] = useState<TokenRow[]>([]);
-  const [name, setName] = useState(''), [err, setErr] = useState(''), [fresh, setFresh] = useState('');
-  const load = useCallback(() => api<TokenRow[]>('GET', '/auth/tokens').then(setRows).catch((e) => setErr((e as Error).message)), []);
-  useEffect(() => { void load(); }, [load]);
-  async function create(e: FormEvent) {
-    e.preventDefault(); setErr('');
-    try { const r = await api<{ token: string }>('POST', '/auth/tokens', { name }); setFresh(r.token); setName(''); await load(); } catch (x) { setErr((x as Error).message); }
-  }
-  return (
-    <Section title={tx('settings-page.apiTokens')} desc={tx('settings-page.fullAccessBearerTokens')}>
-      {fresh && <div className="mb-4 rounded-md border border-accent/40 bg-accent/5 p-3" role="status"><p className="mb-1 text-sm">{tx('settings-page.copyYourTokenNow')}</p><code className="break-all font-mono text-xs">{fresh}</code><div><Button size="sm" variant="ghost" className="mt-2" onClick={() => setFresh('')}>{tx('common.done')}</Button></div></div>}
-      <form onSubmit={create} className="mb-4 flex max-w-md gap-2"><Input aria-label={tx('settings-page.tokenName')} placeholder={tx('settings-page.tokenName')} required maxLength={64} value={name} onChange={(e) => setName(e.target.value)} /><Button type="submit">{tx('common.create')}</Button></form>
-      <ul className="divide-y divide-border">
-        {rows.length === 0 && <li className="py-2 text-sm text-muted">{tx('settings-page.noTokens')}</li>}
-        {rows.map((t) => (
-          <li key={t.id} className="flex items-center justify-between gap-3 py-2.5 text-sm">
-            <span><span className="font-medium">{t.name}</span> <code className="font-mono text-xs text-muted">{t.prefix}…</code><span className="block text-xs text-muted">{tx('settings-page.lastUsed', { timeAgo: timeAgo(t.lastUsedAt) })}</span></span>
-            <Button size="sm" variant="danger" onClick={() => api('DELETE', `/auth/tokens/${t.id}`).then(load).catch((e) => setErr((e as Error).message))}>{tx('common.revoke')}</Button>
-          </li>
-        ))}
-      </ul><ErrorText>{err}</ErrorText>
-    </Section>
-  );
-}
-
 export default function SettingsPage() {
   const { can, me } = useAuth();
   const { t } = useT();
@@ -179,7 +152,7 @@ export default function SettingsPage() {
     <div className="space-y-6">
       <header><h1 className="text-xl font-semibold">{t('settings.title')}</h1><p className="text-sm text-muted">{t('settings.subtitle')}</p></header>
       <div className="grid items-start gap-6 xl:grid-cols-2">
-        <div className="min-w-0 space-y-6"><AppearanceCard /><CategoryIconsCard /><InstallAppCard /><PasswordForm /><TotpSection /><SessionsSection /><LoginHistorySection /><TokensSection /></div>
+        <div className="min-w-0 space-y-6"><AppearanceCard /><CategoryIconsCard /><InstallAppCard /><PasswordForm /><TotpSection /><SessionsSection /><LoginHistorySection /><TokensCard /></div>
         <div className="min-w-0 space-y-6">
           {can('backups.destinations') && <Destinations />}
           {can('updates.manage') && <UpdatesCard />}
