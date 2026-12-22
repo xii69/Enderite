@@ -16,7 +16,7 @@ Everything the panel does goes through an HTTP API, and your own scripts and pro
 All limits are optional, and a token without them can do what you can do. These rules always apply:
 
 - A token never has more rights than its administrator **at that moment**. Take a permission away from the administrator and their tokens lose it at once.
-- No token can create, change or delete administrators, or make other tokens, not even a token of the owner.
+- No token can create, change or delete administrators, change roles or make other tokens, not even a token of the owner.
 - The limits also apply to the live console and to schedules made with the token.
 - A read-only token that may read files can still read passwords that are written **in** those files, such as a database password in a plugin's `config.yml`. Leave out `servers.files` if that matters.
 
@@ -45,11 +45,29 @@ curl -H "Authorization: Bearer $TOKEN" https://panel.example.com/api/v1/servers
 | `GET /servers/:id/logs/files` | The files in the server's `logs` folder. |
 | `GET /servers/:id/logs/files/:name?fromLine=1&lines=500` | Part of one file, at most 5000 lines. `nextLine` is where to go on; it is `null` at the end. |
 | `GET /servers/:id/logs/files/:name?from=14:30&to=15:00` | The lines printed between two times of day, as written in the log. |
+| `POST /servers/:id/logs/share` | Puts the console, or with `{"file": "latest.log"}` a log file, on [mclo.gs](servers.md#share-a-log-by-link) and returns its public `url`. At most 6 a minute. |
 
 Packed logs (`.log.gz`) are unpacked for you, up to 64 MiB. When a limit stops the reading, `incomplete` says so. A program that writes its logs somewhere other than the `logs` folder is not covered; read those files with the file calls.
 
 ## Commands
 `POST /servers/:id/command` with `{"command": "list", "waitMs": 1000}` sends a command and returns the lines the console printed in the next second (100 to 10000 ms). Minecraft does not say which line answers which command, so other output can be among them. Without `waitMs` it only sends the command.
+
+## Schedules
+`POST /servers/:id/tasks` makes a schedule. Give either one `action` with its `payload`, or `steps`:
+
+```json
+{
+  "name": "Nightly restart", "cron": "0 4 * * *", "timezone": "Europe/Berlin", "onlyWhenEmpty": true, "emptyWaitMinutes": 60,
+  "steps": [
+    { "action": "COMMAND", "payload": { "command": "say Restarting" }, "onError": "continue" },
+    { "action": "WAIT", "payload": { "seconds": 30 } },
+    { "action": "BACKUP" },
+    { "action": "POWER", "payload": { "action": "restart" } }
+  ]
+}
+```
+
+For an [event](servers.md#start-a-schedule-with-an-event), send `trigger` (such as `PLAYER_JOIN` or `SERVER_CRASHED`) and `cooldownSec` instead of `cron`. `POST …/tasks/:taskId/run` answers at once; `GET …/tasks` shows in `running` which step it is at, and `POST …/tasks/:taskId/cancel` stops it.
 
 ## Files
 | Call | Does |

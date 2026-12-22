@@ -78,7 +78,7 @@ Everything about one server is on its own page. The panel tells you when a chang
 | Start command flags, the "ready" line | **Installation** tab → Startup |
 | `server.properties`, icon, MOTD | **Config** tab |
 | Plugins, mods | **Plugins** or **Mods** tab ([Plugins and mods](plugins-and-mods.md)) |
-| Backup schedule, restarts, commands | **Schedules** tab. Existing tasks have an **Edit** button; you do not need to delete and recreate them |
+| Backup schedule, restarts, commands, what happens after an event | **Schedules** tab. Existing tasks have an **Edit** button; you do not need to delete and recreate them |
 | Which machine it runs on | **Settings** tab → *Move to another node* ([Backups](backups.md#move-a-server-to-another-node)) |
 | SFTP access and its password | **Files** tab → SFTP access ([SFTP](sftp.md)) |
 

@@ -28,6 +28,7 @@ export function deviceLabel(ua: string | null | undefined): string {
 /** The API words a sign-in attempt in English (auth.service loginHistory); these are the panel-language versions. */
 const LOGIN_WHAT: Record<string, MessageKey> = {
   'signed in': 'device-lib.signedIn', 'signed in (recovery code)': 'device-lib.signedInRecovery', 'signed in (two-factor)': 'device-lib.signedInTotp',
+  'signed in (passkey)': 'device-lib.signedInPasskey', 'passkey refused': 'device-lib.passkeyRefused',
   'two-factor code accepted': 'device-lib.totpAccepted', 'wrong two-factor code': 'device-lib.totpWrong', 'refused: account locked': 'device-lib.locked',
   'wrong password': 'device-lib.wrongPassword',
 };

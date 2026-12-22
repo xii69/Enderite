@@ -35,6 +35,9 @@ export class CommandDto {
 export class LogTailQuery {
   @ApiPropertyOptional({ description: 'How many of the newest console lines (1 to 1000)', default: 500 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1000) tail?: number;
 }
+export class LogShareDto {
+  @ApiPropertyOptional({ example: 'latest.log', description: 'A log file as logs/files lists it (default: the newest console lines)' }) @IsOptional() @IsString() @MinLength(1) @MaxLength(255) file?: string;
+}
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
 export class LogFileQuery {
   @ApiPropertyOptional({ description: 'First line to return, counted from 1', default: 1 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) fromLine?: number;

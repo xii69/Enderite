@@ -14,7 +14,7 @@ Use it for servers you can afford to experiment with, and keep backups.
 
 **Can it run something other than Minecraft?** Any Java program, yes: choose the **Java app** software and upload the JAR ([how](servers.md#run-your-own-java-program-java-app)). Other languages and ready-made Docker images are not supported. The Minecraft extras (plugins, worlds, players, memory planning for plugins) are not offered for a Java app.
 
-**Does it send my data anywhere?** The panel talks to Mojang, PaperMC, Modrinth, Hangar, SpigotMC, Fabric, Forge, NeoForge, Docker registries and Java vendors to download what you ask for.
+**Does it send my data anywhere?** The panel talks to Mojang, PaperMC, Modrinth, Hangar, SpigotMC, Fabric, Forge, NeoForge, Docker registries and Java vendors to download what you ask for. A log goes to mclo.gs only when somebody presses **Share log**.
 It has no analytics or telemetry. spark profiles are uploaded by the spark plugin, not by Enderite.
 
 ## Installing and updating

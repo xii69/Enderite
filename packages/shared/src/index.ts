@@ -3,6 +3,7 @@
 export * from './memory';
 export * from './appearance';
 export * from './icons';
+export * from './tasks';
 import type { CrashMemory, FlagPreset, HeapMode, MemoryPlan } from './memory';
 
 export const API_PREFIX = '/api/v1';
@@ -38,7 +39,7 @@ export interface AdminDto {
 }
 
 /**
- * Permissions are granted one by one (no roles). The owner (the first administrator) implicitly has all of them.
+ * Permissions are granted one by one or through a role (a named set of them). The owner (the first administrator) implicitly has all of them.
  * Server-scoped permissions apply to every server, or only to the servers an administrator was given access to.
  */
 export const PERMISSIONS = [
@@ -80,8 +81,20 @@ export interface AdminAccountDto {
   disabled: boolean;
   totpEnabled: boolean;
   permissions: Permission[];
+  /** The role the permissions come from; null when they were chosen for this administrator alone. */
+  roleId: string | null;
   allServers: boolean;
   serverIds: string[];
+  createdAt: string;
+}
+
+/** A named set of permissions. Changing it changes every administrator who has it. */
+export interface RoleDto {
+  id: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+  members: number;
   createdAt: string;
 }
 

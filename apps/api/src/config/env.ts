@@ -23,7 +23,7 @@ export interface Env {
   /** Images for managed database containers, and where database backups rest on the panel host. */
   databases: { mariadbImage: string; redisImage: string; backupDir: string; portStart: number; portEnd: number };
   updates: { baseUrl: string | null; token: string | null; keysDir: string; dir: string };
-  upstream: { mojangManifest: string; paperApi: string; purpurApi: string; leafApi: string; ipdeny: string; spigotBuildTools: string; spigotVersions: string; modrinthApi: string; hangarApi: string; spigetApi: string; fabricMeta: string; forgePromotions: string; forgeMaven: string; neoforgeMaven: string };
+  upstream: { mojangManifest: string; paperApi: string; purpurApi: string; leafApi: string; ipdeny: string; spigotBuildTools: string; spigotVersions: string; modrinthApi: string; hangarApi: string; spigetApi: string; fabricMeta: string; forgePromotions: string; forgeMaven: string; neoforgeMaven: string; mclogsApi: string };
 }
 
 function required(name: string, v: string | undefined): string {
@@ -79,6 +79,7 @@ export function loadEnv(src: NodeJS.ProcessEnv = process.env): Env {
       fabricMeta: (src.ENDERITE_FABRIC_META_URL ?? 'https://meta.fabricmc.net/v2').replace(/\/$/, ''),
       forgePromotions: src.ENDERITE_FORGE_PROMOTIONS_URL ?? 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json',
       forgeMaven: (src.ENDERITE_FORGE_MAVEN_URL ?? 'https://maven.minecraftforge.net').replace(/\/$/, ''),
+      mclogsApi: (src.ENDERITE_MCLOGS_API_URL ?? 'https://api.mclo.gs').replace(/\/$/, ''),
       neoforgeMaven: (src.ENDERITE_NEOFORGE_MAVEN_URL ?? 'https://maven.neoforged.net/releases').replace(/\/$/, ''),
       modrinthApi: (src.ENDERITE_MODRINTH_API_URL ?? 'https://api.modrinth.com/v2').replace(/\/$/, ''),
       hangarApi: (src.ENDERITE_HANGAR_API_URL ?? 'https://hangar.papermc.io/api/v1').replace(/\/$/, ''),

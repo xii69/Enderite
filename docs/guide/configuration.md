@@ -81,7 +81,7 @@ Optional settings you add yourself:
 
 Upstream addresses (for mirrors or testing) can be changed with `ENDERITE_MOJANG_MANIFEST_URL`, `ENDERITE_PAPER_API_URL`, `ENDERITE_MODRINTH_API_URL`, `ENDERITE_HANGAR_API_URL`,
 `ENDERITE_SPIGET_API_URL`, `ENDERITE_SPIGOT_BUILDTOOLS_URL`, `ENDERITE_SPIGOT_VERSIONS_URL`, `ENDERITE_FABRIC_META_URL`, `ENDERITE_FORGE_PROMOTIONS_URL`,
-`ENDERITE_FORGE_MAVEN_URL` and `ENDERITE_NEOFORGE_MAVEN_URL`. Leave them alone unless you run a mirror.
+`ENDERITE_FORGE_MAVEN_URL`, `ENDERITE_NEOFORGE_MAVEN_URL` and `ENDERITE_MCLOGS_API_URL` (where **Share log** uploads to). Leave them alone unless you run a mirror.
 
 ## Panel settings (`/etc/enderite/panel.env`)
 

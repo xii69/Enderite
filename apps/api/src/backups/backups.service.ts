@@ -9,6 +9,7 @@ import { CryptoService } from '../common/crypto.service';
 import { NodesService } from '../nodes/nodes.service';
 import { DaemonError } from '../nodes/daemon.client';
 import { ServersService } from '../servers/servers.service';
+import { ServerEventsService } from '../servers/server-events';
 import { ENV, Env } from '../config/env';
 import { CreateBackupDto, CreateDestinationDto, RestoreBackupDto, UpdateBackupDto, UpdateDestinationDto } from './backups.dto';
 
@@ -32,6 +33,7 @@ export class BackupsService {
     private readonly audit: AuditService,
     private readonly alerts: AlertsService,
     private readonly crypto: CryptoService,
+    private readonly events: ServerEventsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -190,6 +192,7 @@ export class BackupsService {
       if (saveOff) await this.command(s.node, serverId, 'save-on').catch(() => undefined);
       await this.prisma.backup.update({ where: { id }, data: { status: 'FAILED', error: (e as Error).message, finishedAt: new Date() } });
       if (trigger !== 'manual') this.alerts.emit('backup.failed', { key: `backup:${serverId}`, serverId, title: 'A scheduled backup could not start', text: (e as Error).message });
+      this.events.emit({ type: 'BACKUP_FAILED', serverId });
       throw this.mapError(e);
     }
   }
@@ -271,11 +274,13 @@ export class BackupsService {
     if (!ok) this.alerts.emit('backup.failed', { key: `backup:${b.serverId}`, serverId: b.serverId, title: 'A backup failed', text: `${job.error ?? 'unknown error'}${node?.name ? ` (node ${node.name})` : ''}` });
     await this.audit.record({ action: 'backup.finish', targetType: 'server', targetId: b.serverId, success: ok, metadata: { backupId: b.id, ...(ok ? { size: job.size } : { error: job.error }) } });
     if (ok) await this.applyRetention(b.serverId).catch((e) => this.log.warn(`retention failed: ${(e as Error).message}`));
+    this.events.emit({ type: ok ? 'BACKUP_SUCCEEDED' : 'BACKUP_FAILED', serverId: b.serverId });
   }
 
-  async waitFor(id: string, timeoutMs = 15 * 60_000) {
+  async waitFor(id: string, timeoutMs = 15 * 60_000, signal?: AbortSignal) {
     const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
+      signal?.throwIfAborted();
       await this.poll();
       const b = await this.prisma.backup.findUniqueOrThrow({ where: { id } });
       if (b.status === 'SUCCEEDED') return b;

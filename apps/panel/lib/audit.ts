@@ -47,8 +47,8 @@ export function summarizeMetadata(m: unknown): string {
 
 /** Action names that have their own translated label (audit-lib.<action> in lib/i18n/areas/audit-lib.ts). */
 const KNOWN_ACTIONS = new Set<string>([
-  'auth.login', 'auth.logout', 'auth.totp', 'auth.password_change', 'auth.2fa_enable', 'auth.2fa_disable', 'auth.session_revoke',
-  'token.create', 'token.revoke', 'token.ip_denied', 'admin.create', 'admin.update', 'admin.delete', 'server.create', 'server.update', 'server.delete',
+  'auth.login', 'auth.logout', 'auth.totp', 'auth.password_change', 'auth.2fa_enable', 'auth.2fa_disable', 'auth.passkey_add', 'auth.passkey_remove', 'auth.session_revoke',
+  'token.create', 'token.revoke', 'token.ip_denied', 'admin.create', 'admin.update', 'admin.delete', 'role.create', 'role.update', 'role.delete', 'server.create', 'server.update', 'server.delete',
   'server.install', 'server.start', 'server.stop', 'server.restart', 'server.kill', 'server.command', 'server.crash', 'server.auto_restart',
   'server.properties.fixed', 'server.upload_jar', 'server.modpack', 'server.networks', 'server.transfer.start', 'server.transfer',
   'file.write', 'file.upload', 'file.download', 'file.delete', 'file.rename', 'file.move', 'file.copy', 'file.mkdir', 'file.zip',
@@ -56,7 +56,7 @@ const KNOWN_ACTIONS = new Set<string>([
   'backup.delete', 'backup.download', 'backup.update', 'backup.retention', 'backup_destination.create', 'backup_destination.update',
   'backup_destination.delete', 'plugin.install', 'plugin.update', 'plugin.remove', 'plugin.enable', 'plugin.disable', 'plugin.profile.save',
   'plugin.profile.apply', 'plugin.profile.delete', 'port.add', 'port.update', 'port.remove', 'network.create', 'network.delete',
-  'task.create', 'task.update', 'task.delete', 'task.run', 'template.create', 'template.update', 'template.delete', 'node.create',
+  'task.create', 'task.update', 'task.delete', 'task.run', 'task.cancel', 'server.log_share', 'template.create', 'template.update', 'template.delete', 'node.create',
   'node.update', 'node.delete', 'node.enroll', 'node.enrollment.create', 'node.rotate_secret', 'java.install', 'java.update', 'java.remove',
   'alert.channel.create', 'alert.channel.update', 'alert.channel.delete',
   'alert.channel.test', 'alert.network_policy.update', 'audit.export', 'update.apply', 'update.daemon', 'database.create',

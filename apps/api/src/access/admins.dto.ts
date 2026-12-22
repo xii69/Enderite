@@ -5,13 +5,15 @@ import { ALL_PERMISSIONS } from '@enderite/shared';
 export class CreateAdminDto {
   @ApiProperty() @IsString() @Matches(/^[a-z0-9_.-]{3,32}$/i, { message: 'A username has 3 to 32 characters: letters, digits, underscore, dot or hyphen' }) username: string;
   @ApiProperty() @IsString() @Length(12, 200) password: string;
-  @ApiProperty({ isArray: true }) @IsArray() @ArrayMaxSize(64) @IsIn(ALL_PERMISSIONS as string[], { each: true }) permissions: string[];
+  @ApiPropertyOptional({ isArray: true, description: 'Needed unless a role is given' }) @IsOptional() @IsArray() @ArrayMaxSize(64) @IsIn(ALL_PERMISSIONS as string[], { each: true }) permissions?: string[];
+  @ApiPropertyOptional({ description: 'The role the permissions come from, instead of permissions' }) @IsOptional() @IsUUID() roleId?: string;
   @ApiProperty() @IsBoolean() allServers: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) serverIds?: string[];
 }
 
 export class UpdateAdminDto {
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(64) @IsIn(ALL_PERMISSIONS as string[], { each: true }) permissions?: string[];
+  @ApiPropertyOptional({ nullable: true, type: String, description: 'Give a role, instead of permissions. null takes the role away and leaves the permissions as they are.' }) @IsOptional() @IsUUID() roleId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() allServers?: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) serverIds?: string[];
   @ApiPropertyOptional() @IsOptional() @IsBoolean() disabled?: boolean;

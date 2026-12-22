@@ -17,6 +17,9 @@ import { SoftwareController } from './software/software.controller';
 import { ServersService } from './servers/servers.service';
 import { TransferService } from './servers/transfer.service';
 import { CloneService } from './servers/clone.service';
+import { ServerEventsService } from './servers/server-events';
+import { PlayerWatchService } from './servers/player-watch.service';
+import { LogShareService } from './servers/log-share.service';
 import { ServersSyncService } from './servers/servers.sync';
 import { ServersController } from './servers/servers.controller';
 import { ServerToolsController } from './servers/tools.controller';
@@ -54,6 +57,8 @@ import { UpdatesController } from './updates/updates.controller';
 import { AccessService } from './access/access.service';
 import { PermissionsGuard } from './access/permissions.guard';
 import { AdminsService } from './access/admins.service';
+import { RolesService } from './access/roles.service';
+import { RolesController } from './access/roles.controller';
 import { AdminsController } from './access/admins.controller';
 import { AlertsService } from './alerts/alerts.service';
 import { PushService } from './alerts/push.service';
@@ -69,14 +74,14 @@ import { RedisController } from './databases/redis/redis.controller';
 
 @Global()
 @Module({
-  providers: [{ provide: ENV, useFactory: () => loadEnv() }, CryptoService, PrismaService, RedisService, NodesService, SoftwareService, ServersService, ServerToolsService, SoftwareUpdateService, SftpService, IpPolicyService, AppearanceService, PanelHealthService, TransferService, CloneService, ServersSyncService, FilesService, ShellService, ServerMetricsService, ConsoleGateway, NetworkingService, PluginsService, PluginProfilesService, ModpacksService, BackupsService, TemplatesService, SchedulerService, UpdatesService, AccessService, AdminsService, AlertsService, PushService, JavaService, InstancesService, SqlService, DbTasksService, RedisDataService, StorageService],
-  exports: [ENV, CryptoService, PrismaService, RedisService, NodesService, SoftwareService, ServersService, ServerToolsService, SoftwareUpdateService, SftpService, IpPolicyService, AppearanceService, PanelHealthService, TransferService, CloneService, ServersSyncService, FilesService, ShellService, ServerMetricsService, ConsoleGateway, NetworkingService, PluginsService, PluginProfilesService, ModpacksService, BackupsService, TemplatesService, SchedulerService, UpdatesService, AccessService, AdminsService, AlertsService, PushService, JavaService, InstancesService, SqlService, DbTasksService, RedisDataService, StorageService],
+  providers: [{ provide: ENV, useFactory: () => loadEnv() }, CryptoService, PrismaService, RedisService, NodesService, SoftwareService, ServerEventsService, ServersService, PlayerWatchService, LogShareService, RolesService, ServerToolsService, SoftwareUpdateService, SftpService, IpPolicyService, AppearanceService, PanelHealthService, TransferService, CloneService, ServersSyncService, FilesService, ShellService, ServerMetricsService, ConsoleGateway, NetworkingService, PluginsService, PluginProfilesService, ModpacksService, BackupsService, TemplatesService, SchedulerService, UpdatesService, AccessService, AdminsService, AlertsService, PushService, JavaService, InstancesService, SqlService, DbTasksService, RedisDataService, StorageService],
+  exports: [ENV, CryptoService, PrismaService, RedisService, NodesService, SoftwareService, ServerEventsService, ServersService, PlayerWatchService, LogShareService, RolesService, ServerToolsService, SoftwareUpdateService, SftpService, IpPolicyService, AppearanceService, PanelHealthService, TransferService, CloneService, ServersSyncService, FilesService, ShellService, ServerMetricsService, ConsoleGateway, NetworkingService, PluginsService, PluginProfilesService, ModpacksService, BackupsService, TemplatesService, SchedulerService, UpdatesService, AccessService, AdminsService, AlertsService, PushService, JavaService, InstancesService, SqlService, DbTasksService, RedisDataService, StorageService],
 })
 class CoreModule {}
 
 @Module({
   imports: [CoreModule, AuthModule, AuditModule],
-  controllers: [NodesController, StorageController, HealthController, SoftwareController, ServersController, ServerToolsController, SoftwareUpdateController, SftpController, IpPolicyController, AppearanceController, NetworkingController, PluginsController, PluginProfilesController, NotificationsController, ModpacksController, BackupsController, TemplatesController, SchedulerController, UpdatesController, AdminsController, AlertsController, JavaController, DatabasesController, RedisController],
+  controllers: [NodesController, StorageController, HealthController, SoftwareController, ServersController, ServerToolsController, SoftwareUpdateController, SftpController, IpPolicyController, AppearanceController, NetworkingController, PluginsController, PluginProfilesController, NotificationsController, ModpacksController, BackupsController, TemplatesController, SchedulerController, UpdatesController, AdminsController, RolesController, AlertsController, JavaController, DatabasesController, RedisController],
   providers: [{ provide: APP_GUARD, useClass: AuthGuard }, { provide: APP_GUARD, useClass: PermissionsGuard }],
 })
 export class AppModule {}

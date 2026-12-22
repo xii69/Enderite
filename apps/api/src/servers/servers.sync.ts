@@ -11,6 +11,7 @@ import { ServerMetricsService } from './servers.metrics';
 import { BackupsService } from '../backups/backups.service';
 import { AlertsService } from '../alerts/alerts.service';
 import { CRASH_WINDOW_SEC, decideRecovery } from './recovery';
+import { ServerEventsService } from './server-events';
 import { sustainedHigh, throttlePercent } from './performance';
 
 interface DaemonJob { status: 'running' | 'succeeded' | 'failed'; progress: number; log: string[]; error?: string; sha256?: string; verified: boolean }
@@ -33,6 +34,7 @@ export class ServersSyncService implements OnModuleInit, OnModuleDestroy {
     private readonly metrics: ServerMetricsService,
     private readonly backups: BackupsService,
     private readonly alerts: AlertsService,
+    private readonly events: ServerEventsService,
   ) {}
 
   /**
@@ -147,10 +149,15 @@ export class ServersSyncService implements OnModuleInit, OnModuleDestroy {
           const r = reconcile(s.state, s.desiredRunning, s.software === 'APP' ? { ...d, ready: d.running } : d);
           if (r.state !== s.state || r.desiredRunning !== s.desiredRunning) {
             await this.prisma.server.update({ where: { id: s.id }, data: { state: r.state, desiredRunning: r.desiredRunning, ...(r.error ? { lastError: r.error } : r.state === 'RUNNING' ? { lastError: null } : {}) } });
+            if (r.state === 'RUNNING' && s.state !== 'RUNNING') this.events.emit({ type: 'SERVER_STARTED', serverId: s.id });
+            if (r.state === 'OFFLINE' && ['STARTING', 'RUNNING', 'STOPPING'].includes(s.state)) this.events.emit({ type: 'SERVER_STOPPED', serverId: s.id });
           }
           if (r.diskExceeded) this.alerts.emit('server.disk_exceeded', { key: `disk:${s.id}`, serverId: s.id, nodeId: s.node.id, title: `Server "${s.name}" was stopped: disk limit exceeded`, text: `Its files use ${Math.round(d.diskUsedBytes / 1048576)} MiB, more than its limit. Free up space or raise the limit, then start it again.` });
           if (d.diskDetached) this.alerts.emit('server.disk_detached', { key: `detached:${s.id}`, serverId: s.id, nodeId: s.node.id, cooldownMs: 6 * 3600_000, title: `Server "${s.name}": its disk is not mounted`, text: 'Its folder does not show its files, so the file manager, SFTP and backups are refused until the disk is mounted again. Start the server (that mounts its disk) or restart the daemon on its node. If that fails, the daemon log on that node says why.' });
-          if (r.crashed) await this.recordCrash(s, d.exitCode, d.oomKilled, r.error ?? '', lastLive);
+          if (r.crashed) {
+            await this.recordCrash(s, d.exitCode, d.oomKilled, r.error ?? '', lastLive);
+            this.events.emit({ type: 'SERVER_CRASHED', serverId: s.id });
+          }
         } catch (e) {
           // node unreachable / daemon error: leave the state alone; the node poller flags the node itself
           this.log.debug(`status poll failed for ${s.id}: ${(e as Error).message}`);

@@ -1,7 +1,10 @@
 import type { ServerPreferences, ServerTrend, ServerView } from '@enderite/shared';
 import { cleanFavorites, cleanQuick, cleanViews } from './views';
 import { buildTrends, TREND_MINUTES } from './trends';
-import { PlayerCounter } from './players-online';
+import { PlayerCounter, pingTarget, type PingSubject } from './players-online';
+import { serverListPing } from './slp';
+import { parseListCount } from './player-lines';
+import { ServerEventsService } from './server-events';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, BadGatewayException } from '@nestjs/common';
 import { Prisma, PowerState } from '@prisma/client';
 import type { Node, Server } from '@prisma/client';
@@ -82,6 +85,7 @@ export class ServersService {
     private readonly nodes: NodesService,
     private readonly software: SoftwareService,
     private readonly audit: AuditService,
+    private readonly events: ServerEventsService,
     @Inject(ENV) private readonly env: Env,
   ) {}
 
@@ -193,7 +197,31 @@ export class ServersService {
   /** Players online right now, for the running servers on the list that publish a port the panel can reach. Others have no entry. */
   async playersOnline(visible: string[] | null): Promise<Record<string, { online: number; max: number }>> {
     const rows = await this.prisma.server.findMany({ where: { state: 'RUNNING', ...(visible ? { id: { in: visible } } : {}) }, include: { node: true, ports: true } });
-    return this.counter.counts(rows.map((r) => { const p = r.ports.find((x) => x.isPrimary) ?? null; return { id: r.id, state: r.state, nodeFqdn: r.node.fqdn, nodePublicAddress: r.node.publicAddress, port: p && { hostPort: p.hostPort, scope: p.scope, bindIp: p.bindIp } }; }));
+    return this.counter.counts(rows.map((r) => this.pingSubject(r)));
+  }
+  private pingSubject(r: Server & { node: Node; ports: { isPrimary: boolean; hostPort: number | null; scope: string; bindIp: string | null }[] }): PingSubject {
+    const p = r.ports.find((x) => x.isPrimary) ?? null;
+    return { id: r.id, state: r.state, nodeFqdn: r.node.fqdn, nodePublicAddress: r.node.publicAddress, port: p && { hostPort: p.hostPort, scope: p.scope, bindIp: p.bindIp } };
+  }
+
+  /**
+   * How many players are online at this moment: 0 when the server is not running, null when it cannot be told. Asks the way the
+   * multiplayer list does, and when the panel cannot reach the port (or the answer is switched off) with the "list" command.
+   */
+  async onlineNow(id: string): Promise<number | null> {
+    const s = await this.prisma.server.findUnique({ where: { id }, include: { node: true, ports: true } });
+    if (!s) return null;
+    if (['OFFLINE', 'CRASHED', 'ERROR'].includes(s.state)) return 0;
+    if (s.state !== 'RUNNING' || SOFTWARE_META[s.software].isApp) return null;
+    const t = pingTarget(this.pingSubject(s));
+    const answer = t && await serverListPing(t.host, t.port);
+    if (answer) return answer.online;
+    if (SOFTWARE_META[s.software].isProxy) return null;
+    try {
+      await this.nodes.assertProtocol(s.node, PROTOCOL_REMOTE_FILES, 'counting players with a command');
+      const r = await this.nodes.client(s.node).request<{ lines?: string[] }>('POST', `/v1/servers/${id}/command`, { command: 'list', waitMs: 1500 }, { timeoutMs: 20_000 });
+      return parseListCount(r.lines ?? []);
+    } catch { return null; }
   }
   /** CPU and memory of the last half hour for the servers on the list, from the samples the panel already stores. */
   async trends(visible: string[] | null, now = Date.now()): Promise<Record<string, ServerTrend>> {
@@ -468,6 +496,7 @@ export class ServersService {
       try {
         const state = await f();
         await this.prisma.server.update({ where: { id }, data: { state } });
+        if (state === 'OFFLINE') this.events.emit({ type: 'SERVER_STOPPED', serverId: id });
       } catch (e) {
         const msg = e instanceof DaemonError ? e.message : (e as Error).message;
         this.log.warn(`${label} failed for ${id}: ${msg}`);

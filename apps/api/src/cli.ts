@@ -39,7 +39,7 @@ async function main() {
       const u = process.env.ENDERITE_ADMIN_USER, p = process.env.ENDERITE_ADMIN_PASSWORD;
       if (!u || !p) throw new Error('Set ENDERITE_ADMIN_USER and ENDERITE_ADMIN_PASSWORD');
       const r = await app.get(AuthService).resetAdminFromCli(u, p);
-      console.log(`Reset administrator "${r.username}": new password set${r.twoFactorCleared ? ', two-factor authentication turned off' : ''}, all sessions and API tokens revoked`);
+      console.log(`Reset administrator "${r.username}": new password set${r.twoFactorCleared ? ', two-factor authentication turned off' : ''}, all sessions and API tokens revoked, passkeys removed`);
     } else if (cmd === 'reset-ip-policy') {
       const was = await app.get(IpPolicyService).reset();
       console.log(was ? 'The IP access policy was restricted; it is now open to everyone again (the lists you saved are kept).' : 'The IP access policy was already open to everyone.');

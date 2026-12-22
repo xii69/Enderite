@@ -58,13 +58,14 @@ server automatically.
 **Databases for plugins.** Create MariaDB and Redis databases for plugins like LuckPerms, or connect existing ones. Includes a
 data editor, SQL and Redis consoles, import, export and backups.
 
-**Schedules and templates.** Run commands, restarts or backups on a schedule. Save a server as a template and create new ones
-from it.
+**Schedules and templates.** Run commands, restarts and backups one after the other, at set times or when something happens (a
+player joins, the server crashes, a backup fails), and only while nobody is online if you like. Save a server as a template and
+create new ones from it.
 
 **Several machines.** Add more machines (nodes) with one command and run servers on any of them from the same panel.
 
-**Accounts and security.** Several administrators with fine-grained permissions and per-server access, two-factor
-authentication, API tokens, an IP access policy, and an audit log of who did what.
+**Accounts and security.** Several administrators with fine-grained permissions, reusable roles and per-server access,
+two-factor authentication, passkeys, API tokens, an IP access policy, and an audit log of who did what.
 
 **Notifications.** Alerts for crashes, failed backups, offline nodes and new versions, sent to Discord, Telegram, email, a
 webhook, or as push notifications in the browser or the installed app.

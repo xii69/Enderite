@@ -41,6 +41,9 @@ A feature needs a newer daemon on that node. Update the node's daemon: [Updating
 ### I changed the address or domain and now nobody can sign in
 Enderite accepts sign-ins only from the exact address it was installed with. Re-run the installer with the new `--host` or `--public-url` (or `--domain`): [Changing things later](changing-things.md#change-how-the-panel-is-reached).
 
+### The passkey button is missing or a passkey does not work
+Browsers offer passkeys only on a page opened by a domain name over HTTPS with a trusted certificate, not on an IP address and not with a certificate warning. A passkey works only on the domain it was made on: after a change of domain, sign in with your password, remove the old passkey in Settings and add a new one.
+
 ### A server does not open on the section I chose in Settings
 The chosen section only applies when the address has no `?tab=`. A link from a notification or the command palette names its own section. If the server has no such section (Shell on a game server) or you lack the permission, it opens on Overview. See [Language and themes](appearance.md#the-section-a-server-opens-on).
 
@@ -146,7 +149,7 @@ Update that node's daemon (protocol 10 or newer): [Updating](updating.md#updatin
 
 ### I lost my 2FA device
 Use one of your recovery codes. Another administrator with `admins.manage` can also reset your account.
-**If you are the only administrator and have neither, reset the account from the machine that runs the panel.** This needs `sudo` on that machine, so it cannot be done from the web. It sets a new password, turns 2FA off, clears a lockout and signs the account out everywhere (sessions and API tokens); permissions stay as they were, and the reset is written to the audit log. Turn 2FA on again afterwards.
+**If you are the only administrator and have neither, reset the account from the machine that runs the panel.** This needs `sudo` on that machine, so it cannot be done from the web. It sets a new password, turns 2FA off, removes passkeys, clears a lockout and signs the account out everywhere (sessions and API tokens); permissions stay as they were, and the reset is written to the audit log. Turn 2FA on again afterwards.
 
 ```bash
 sudo bash -c 'set -a; . /etc/enderite/api.env; set +a; cd /opt/enderite/apps/api

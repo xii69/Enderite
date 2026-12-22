@@ -78,15 +78,13 @@ export class AuthService {
     await this.prisma.admin.update({ where: { id: admin.id }, data: { failedLogins: 0, lockedUntil: null } });
     await this.limiter.reset(userKey);
     const mfaVerified = !admin.totpEnabled;
-    const session = await this.createSession(admin.id, mfaVerified, c);
-    // sessions that ended more than 30 days ago are of no use to anyone (the audit log keeps the sign-ins themselves)
-    const stale = new Date(Date.now() - 30 * 86400_000);
-    await this.prisma.session.deleteMany({ where: { adminId: admin.id, OR: [{ expiresAt: { lt: stale } }, { revokedAt: { lt: stale } }] } }).catch(() => undefined);
+    const session = await this.startSession(admin.id, mfaVerified, c);
     if (mfaVerified) await this.audit.record({ adminId: admin.id, action: 'auth.login', ip: c.ip, userAgent: c.userAgent });
     return { token: session.token, session: session.row, admin, mfaRequired: !mfaVerified };
   }
 
-  private async createSession(adminId: string, mfaVerified: boolean, c: ClientInfo) {
+  /** Opens a session for somebody whose sign-in has been checked. The caller writes the audit entry. */
+  async startSession(adminId: string, mfaVerified: boolean, c: ClientInfo) {
     const token = this.crypto.token(32);
     const row = await this.prisma.session.create({
       data: {
@@ -99,6 +97,9 @@ export class AuthService {
         expiresAt: new Date(Date.now() + this.env.sessionTtlHours * 3600_000),
       },
     });
+    // sessions that ended more than 30 days ago are of no use to anyone (the audit log keeps the sign-ins themselves)
+    const stale = new Date(Date.now() - 30 * 86400_000);
+    await this.prisma.session.deleteMany({ where: { adminId, OR: [{ expiresAt: { lt: stale } }, { revokedAt: { lt: stale } }] } }).catch(() => undefined);
     return { token, row };
   }
 
@@ -140,17 +141,22 @@ export class AuthService {
     await this.audit.record({ adminId, action: 'auth.logout', ip: c.ip, userAgent: c.userAgent });
   }
 
-  async changePassword(adminId: string, current: string, next: string, keepSessionId: string | undefined, c: ClientInfo) {
+  /** Asks for the password once more before something sensitive. Wrong ones are counted and written down under `action`. */
+  async assertPassword(adminId: string, password: string, action: string, c: ClientInfo) {
     const key = `pw:${adminId}`;
     await this.limiter.assertBelow(key, MAX_PER_USER);
     const admin = await this.prisma.admin.findUniqueOrThrow({ where: { id: adminId } });
-    if (!(await argon2.verify(admin.passwordHash, current).catch(() => false))) {
+    if (!(await argon2.verify(admin.passwordHash, password).catch(() => false))) {
       await this.limiter.hit(key, LOGIN_WINDOW_SEC);
-      await this.audit.record({ adminId, action: 'auth.password_change', ip: c.ip, success: false });
+      await this.audit.record({ adminId, action, ip: c.ip, success: false });
       throw new ForbiddenException('Current password is incorrect');
     }
-    this.assertPasswordPolicy(next);
     await this.limiter.reset(key);
+  }
+
+  async changePassword(adminId: string, current: string, next: string, keepSessionId: string | undefined, c: ClientInfo) {
+    await this.assertPassword(adminId, current, 'auth.password_change', c);
+    this.assertPasswordPolicy(next);
     await this.prisma.admin.update({ where: { id: adminId }, data: { passwordHash: await this.hashPassword(next) } });
     // Revoke every other session.
     await this.prisma.session.updateMany({ where: { adminId, revokedAt: null, id: { not: keepSessionId } }, data: { revokedAt: new Date() } });
@@ -220,7 +226,7 @@ export class AuthService {
     const rows = await this.prisma.auditLog.findMany({ where: { adminId, action: { in: ['auth.login', 'auth.totp'] } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50, select: { id: true, action: true, success: true, ip: true, userAgent: true, createdAt: true, metadata: true } });
     return rows.map((r) => {
       const m = (r.metadata ?? {}) as { mfa?: string; locked?: boolean };
-      const what = r.action === 'auth.totp' ? (r.success ? 'two-factor code accepted' : 'wrong two-factor code') : r.success ? (m.mfa === 'recovery' ? 'signed in (recovery code)' : m.mfa === 'totp' ? 'signed in (two-factor)' : 'signed in') : m.locked ? 'refused: account locked' : 'wrong password';
+      const what = r.action === 'auth.totp' ? (r.success ? 'two-factor code accepted' : 'wrong two-factor code') : r.success ? (m.mfa === 'recovery' ? 'signed in (recovery code)' : m.mfa === 'totp' ? 'signed in (two-factor)' : m.mfa === 'passkey' ? 'signed in (passkey)' : 'signed in') : m.mfa === 'passkey' ? 'passkey refused' : m.locked ? 'refused: account locked' : 'wrong password';
       return { id: r.id, at: r.createdAt.toISOString(), success: r.success, what, ip: r.ip, userAgent: r.userAgent };
     });
   }
@@ -298,7 +304,7 @@ export class AuthService {
   /**
    * Host-side recovery for an administrator who lost the password and the 2FA device (used by `cli reset-admin`, which needs
    * shell access to the panel machine). Sets a new password, turns 2FA off, clears the lockout and signs the account out everywhere
-   * (sessions and API tokens). The account's permissions are unchanged. Audited as via "cli".
+   * (sessions, API tokens and passkeys). The account's permissions are unchanged. Audited as via "cli".
    */
   async resetAdminFromCli(username: string, password: string) {
     this.assertPasswordPolicy(password);
@@ -309,6 +315,7 @@ export class AuthService {
       this.prisma.admin.update({ where: { id: admin.id }, data: { passwordHash: await this.hashPassword(password), totpEnabled: false, totpSecretEnc: null, totpLastStep: null, recoveryCodes: [], failedLogins: 0, lockedUntil: null, disabled: false } }),
       this.prisma.session.updateMany({ where: { adminId: admin.id, revokedAt: null }, data: { revokedAt: now } }),
       this.prisma.apiToken.updateMany({ where: { adminId: admin.id, revokedAt: null }, data: { revokedAt: now } }),
+      this.prisma.passkey.deleteMany({ where: { adminId: admin.id } }),
     ]);
     await this.audit.record({ adminId: admin.id, action: 'admin.reset', targetType: 'admin', targetId: admin.id, metadata: { via: 'cli', twoFactorCleared: admin.totpEnabled } });
     return { username: admin.username, twoFactorCleared: admin.totpEnabled };

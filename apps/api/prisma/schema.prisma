@@ -28,6 +28,8 @@ model Admin {
   isOwner          Boolean  @default(false)
   /// Granted permissions (see PERMISSIONS in @enderite/shared); ignored for the owner.
   permissions      String[]
+  /// The role the permissions come from (null: chosen for this administrator alone). A role change is copied into `permissions`.
+  roleId           String?
   /// true: server permissions apply to every server; false: only to servers listed in AdminServerAccess.
   allServers       Boolean  @default(true)
   disabled         Boolean  @default(false)
@@ -57,6 +59,40 @@ model Admin {
   sessions   Session[]
   apiTokens  ApiToken[]
   auditLogs  AuditLog[]
+  passkeys   Passkey[]
+  role       Role?    @relation(fields: [roleId], references: [id], onDelete: SetNull)
+
+  @@index([roleId])
+}
+
+/// A named set of permissions. Names are unique whatever the capitals (an index on LOWER(name), which Prisma cannot describe).
+model Role {
+  id          String   @id @default(uuid())
+  name        String
+  description String   @default("")
+  permissions String[]
+  createdAt   DateTime @default(now())
+
+  admins Admin[]
+}
+
+/// A passkey of an administrator (WebAuthn). Only the public key is here.
+model Passkey {
+  id           String    @id @default(uuid())
+  adminId      String
+  name         String
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  transports   String[]
+  /// the host name of the panel it was made for; browsers refuse to use it anywhere else
+  rpId         String
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  admin Admin @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId])
 }
 
 model Session {
@@ -650,6 +686,8 @@ enum TaskAction {
   BACKUP
   UPDATE
   MAINTENANCE
+  /// several steps (see ScheduledTask.steps)
+  SEQUENCE
 }
 
 model ScheduledTask {
@@ -659,8 +697,20 @@ model ScheduledTask {
   action     TaskAction
   /// action-specific payload (command text, power action, backup options...)
   payload    Json       @default("{}")
-  /// 5-field cron expression evaluated in `timezone`
+  /// 5-field cron expression evaluated in `timezone`; empty when an event starts it
   cron       String
+  /// SCHEDULE (the clock) or an event, see TASK_TRIGGERS in the shared package
+  trigger    String     @default("SCHEDULE")
+  /// the steps of a SEQUENCE, in order; empty for a single action, which is in action and payload
+  steps      Json       @default("[]")
+  /// run only while nobody is online, waiting up to this many minutes for that (0: skip the run)
+  onlyWhenEmpty    Boolean @default(false)
+  emptyWaitMinutes Int     @default(0)
+  /// shortest time between two starts by an event
+  cooldownSec      Int     @default(0)
+  lastStartedAt    DateTime?
+  /// set while a run is going on in the background, so a run that a restart cut off can be reported
+  runningSince     DateTime?
   timezone   String     @default("UTC")
   enabled    Boolean    @default(true)
   lastRunAt  DateTime?
@@ -675,6 +725,7 @@ model ScheduledTask {
   server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
   @@index([enabled, nextRunAt])
+  @@index([serverId, trigger])
 }
 
 model Crash {

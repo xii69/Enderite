@@ -79,6 +79,7 @@ export const ROUTES: Array<[string, string, Requirement, KeyRule?]> = [
   ['GET', '/servers/:id/disk', S('servers.files'), READ],
   ['POST', '/servers/:id/command', S('servers.console')],
   ['GET', '/servers/:id/logs', S('servers.console'), READ],
+  ['POST', '/servers/:id/logs/share', S('servers.console')],
   ['GET', '/servers/:id/logs/files', S('servers.console', 'servers.files'), READ],
   ['GET', '/servers/:id/logs/files/:name', S('servers.console', 'servers.files'), READ],
   ['GET', '/servers/:id/metrics', S('servers.view'), READ],
@@ -254,6 +255,7 @@ export const ROUTES: Array<[string, string, Requirement, KeyRule?]> = [
   ['PATCH', '/servers/:id/tasks/:taskId', S('servers.schedules')],
   ['DELETE', '/servers/:id/tasks/:taskId', S('servers.schedules')],
   ['POST', '/servers/:id/tasks/:taskId/run', S('servers.schedules')],
+  ['POST', '/servers/:id/tasks/:taskId/cancel', S('servers.schedules')],
   ['GET', '/servers/:id/tasks/:taskId/history', S('servers.schedules'), READ],
   // catalogue and templates
   ['GET', '/software', G('servers.create', 'servers.settings'), READ_LIST],
@@ -294,6 +296,10 @@ export const ROUTES: Array<[string, string, Requirement, KeyRule?]> = [
   ['POST', '/admins', G('admins.manage'), PERSON],
   ['PATCH', '/admins/:id', G('admins.manage'), PERSON],
   ['DELETE', '/admins/:id', G('admins.manage'), PERSON],
+  ['GET', '/roles', G('admins.manage'), READ],
+  ['POST', '/roles', G('admins.manage'), PERSON],
+  ['PATCH', '/roles/:id', G('admins.manage'), PERSON],
+  ['DELETE', '/roles/:id', G('admins.manage'), PERSON],
   ['GET', '/alerts/channels', G('alerts.manage'), READ],
   ['POST', '/alerts/channels', G('alerts.manage')],
   ['PATCH', '/alerts/channels/:id', G('alerts.manage')],
@@ -317,7 +323,7 @@ export const requirementFor = (method: string, path: string): Requirement => rul
 
 /** Why a limited API key may not call this route, or null when its limits allow it (permissions are checked separately). */
 export function keyRefusal(rule: RouteRule, key: { narrowed: boolean; readOnly: boolean; serverIds: ReadonlySet<string> | null }): string | null {
-  if (rule.key.person) return 'API keys cannot create, change or delete administrators; do this in the panel';
+  if (rule.key.person) return 'API keys cannot create, change or delete administrators and roles; do this in the panel';
   if (rule.need === 'any' && key.narrowed) return 'A limited API key cannot use the account of its administrator';
   if (key.readOnly && !rule.key.read) return 'This API key is read-only';
   if (key.serverIds) {

@@ -1,8 +1,9 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Gem } from 'lucide-react';
+import { Gem, KeyRound } from 'lucide-react';
 import { api, setCsrf } from '@/lib/api';
+import { passkeyError, passkeySignIn, passkeysPossible } from '@/lib/passkeys';
 import { Button } from '@/components/ui/button';
 import { ErrorText, Input, Label } from '@/components/ui/input';
 import { Card } from '@/components/ui/card';
@@ -18,8 +19,10 @@ export default function LoginPage() {
   const [useRecovery, setUseRecovery] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [passkeys, setPasskeys] = useState(false); // known only in the browser
+  const [device, setDevice] = useState(false);
   const [expired, setExpired] = useState(false);
-  useEffect(() => { setExpired(new URLSearchParams(window.location.search).has('expired')); }, []);
+  useEffect(() => { setExpired(new URLSearchParams(window.location.search).has('expired')); setPasskeys(passkeysPossible()); }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -38,6 +41,12 @@ export default function LoginPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  async function withPasskey() {
+    setError(''); setBusy(true); setDevice(true);
+    try { setCsrf((await passkeySignIn()).csrfToken); router.replace('/'); }
+    catch (err) { setError(passkeyError(err)); } finally { setBusy(false); setDevice(false); }
   }
 
   return (
@@ -67,8 +76,14 @@ export default function LoginPage() {
             </div>
           )}
           <ErrorText>{error}</ErrorText>
-          <Button type="submit" className="w-full" disabled={busy}>{busy ? t('login.wait') : step === 'password' ? t('login.signIn') : t('login.verify')}</Button>
+          <Button type="submit" className="w-full" disabled={busy}>{busy && !device ? t('login.wait') : step === 'password' ? t('login.signIn') : t('login.verify')}</Button>
         </form>
+        {passkeys && step === 'password' && (
+          <>
+            <p className="my-4 flex items-center gap-3 text-xs text-muted before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">{t('passkeys.or')}</p>
+            <Button type="button" variant="secondary" className="w-full" disabled={busy} onClick={() => void withPasskey()}><KeyRound size={15} aria-hidden />{device ? t('passkeys.device') : t('passkeys.signIn')}</Button>
+          </>
+        )}
       </Card>
     </main>
   );

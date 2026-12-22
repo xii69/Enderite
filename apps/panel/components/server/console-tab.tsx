@@ -1,6 +1,6 @@
 'use client';
 import { FormEvent, memo, useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Download, Send, Star, Trash2, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Download, Send, Share2, Star, Trash2, X } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
 import { addQuick, choiceLabel, appendLines, consoleFileName, consoleUrl, CURRENT_CHOICES, DEFAULT_HISTORY, filterLines, groupTraces, History, HISTORY_KEY, isRunMark, KEEP_CHOICES, levelOf, LevelFilter, linesToText, parseHistoryPrefs, parseQuick, parseStyled, PREVIOUS_CHOICES, QUICK_KEY, reconnectDelay, RUN_MARK, suggestCommands, type HistoryPrefs } from '@/lib/console';
 import { api } from '@/lib/api';
@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { useT } from '@/components/appearance-provider';
+import { ShareLogDialog } from '@/components/server/share-log-dialog';
 
 type Link = 'connecting' | 'open' | 'closed' | 'denied';
 const COLOR = { error: 'text-danger', warn: 'text-warn', info: 'text-fg', chat: 'text-accent', plain: 'text-muted' } as const;
@@ -50,6 +51,7 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
   const [notices, setNotices] = useState<string[]>([]);
   const [link, setLink] = useState<Link>('connecting');
   const [cmd, setCmd] = useState('');
+  const [sharing, setSharing] = useState(false);
   const [query, setQuery] = useState('');
   const [level, setLevel] = useState<LevelFilter>('all');
   const [quick, setQuick] = useState<string[]>([]);
@@ -143,18 +145,21 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
     setPick(-1);
   }
 
-  return (
+  // the dialog stays outside the card: inside, the card would hold it back from covering the page
+  return (<>
+    {sharing && <ShareLogDialog serverId={server.id} onClose={() => setSharing(false)} />}
     <Card className="space-y-3 p-4">
-      <div className="flex items-center justify-between text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-y-1 text-xs">
         <span className={cn('inline-flex items-center gap-1.5', link === 'open' ? 'text-ok' : 'text-muted')} role="status">
           <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full bg-current', link === 'connecting' && 'animate-pulse')} />
           {link === 'open' ? tx('console-tab.connected') : link === 'connecting' ? tx('console-tab.connecting') : link === 'denied' ? tx('console-tab.closedSignAgainAsk') : tx('console-tab.disconnectedRetrying')}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           <Button size="sm" variant="ghost" onClick={() => {
             const url = URL.createObjectURL(new Blob([linesToText(shown)], { type: 'text/plain' }));
             const a = document.createElement('a'); a.href = url; a.download = consoleFileName(server.name); a.click(); URL.revokeObjectURL(url);
           }} disabled={shown.length === 0}><Download size={13} aria-hidden />{tx(query || level !== 'all' ? 'console-tab.downloadFilteredLog' : 'console-tab.downloadLog')}</Button>
+          <Button size="sm" variant="ghost" onClick={() => setSharing(true)}><Share2 size={13} aria-hidden />{tx('share.button')}</Button>
           <Button size="sm" variant="ghost" onClick={() => setLines([])}><Trash2 size={13} aria-hidden />{tx('console-tab.clearView')}</Button>
         </div>
       </div>
@@ -219,5 +224,5 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
         <Button type="submit" disabled={!canSend || link !== 'open' || !cmd.trim()}><Send size={14} aria-hidden />{tx('console-tab.send')}</Button>
       </form>
     </Card>
-  );
+  </>);
 }

@@ -77,14 +77,14 @@ Usage appears while the server runs; otherwise the row shows the configured limi
 | Tab | What it is for |
 |---|---|
 | **Overview** | Status, power buttons, address and connection test, live usage, health checks and crash details. |
-| **Console** | The live log and a command box. |
+| **Console** | The live log, a command box and [sharing a log by link](#share-a-log-by-link). |
 | **Players** | Whitelist, operators and bans. See [Players and worlds](players-and-worlds.md). |
 | **Worlds** | The Overworld, Nether and End folders. See [Players and worlds](players-and-worlds.md). |
 | **Files** | The [file manager](files.md). |
 | **Config** | A visual editor for `server.properties`, plus the server icon and message of the day. |
 | **Plugins / Mods** | [Plugins, mods and modpacks](plugins-and-mods.md). Not shown on Vanilla or for a Java app. |
 | **Backups** | [Backups](backups.md). |
-| **Schedules** | Timed commands, power actions and backups. |
+| **Schedules** | Commands, power actions and backups at set times or after an event. |
 | **Network** | Ports, exposure, networks and detected ports. See [Networking](networking.md). |
 | **Monitoring** | Charts, TPS and spark profiling, disk use. See [Memory and performance](memory-and-performance.md). |
 | **Installation** | Software version and updates, startup (Java, jar, flags, arguments), upload of a manual jar. |
@@ -126,8 +126,33 @@ JVM flags are checked against an allow-list: no agents other than a plain `-java
 ## Templates and schedules
 
 - **Templates:** **Settings → Save as template** stores a server's configuration (no files). Create new servers from it with **New server** or the **Templates** page. Port and RCON settings are not copied.
-- **Schedules:** run a command, a power action or a backup on a cron timetable, in a time zone you choose, with a history of each run. You need the permission for what the schedule does (console, power or backups), and so does the administrator or API token that last saved it each time it runs; otherwise the run fails and its history says why.
+- **Schedules:** run commands, power actions and backups on a cron timetable, in a time zone you choose, or when [something happens](#start-a-schedule-with-an-event), with a history of each run. You need the permission for what the schedule does (console, power or backups), and so does the administrator or API token that last saved it each time it runs; otherwise the run fails and its history says why.
   For example `0 4 * * *` runs every day at 04:00. Use **Edit** on a task to change its name, timetable, time zone or settings, or even what it does, without deleting it; its history stays. **Pause** keeps a task but stops it from running.
+
+### Several steps
+**Add a step** puts more actions in one schedule, up to 20. They are done one after the other: a power step waits until the server is running or stopped, a backup step until the backup has finished, and a **Pause** waits up to an hour. For example: `say Restart in one minute` → Pause 60 s → Backup → Power: restart.
+
+When a step fails, the rest is left out, unless you tick **If this step fails, go on with the next one**. While a schedule runs, its row shows the step it is at and a **Cancel run** button. If the panel restarts in the middle, the run is not taken up again and the history says so.
+
+### Only while nobody is online
+**Only while no player is online** skips a run when somebody is playing, or waits up to a time you choose for the last player to leave. When Enderite cannot find out who is online, the run is skipped too. This also counts for **Run now**, without the waiting.
+
+### Start a schedule with an event
+Under **Starts** you choose what starts it:
+
+| Starts | Notes |
+|---|---|
+| At set times | The cron timetable. |
+| When a player joins, joins for the first time, or leaves; when the last player has left | Read from the console log, so a plugin that hides or changes the join and leave messages in the log can hide them from Enderite. The first join is known from the player files in the world; a proxy has none, so it is not offered there. Write `{player}` in a command to use the player's name. |
+| When the server has started, has stopped, or crashes | |
+| When a backup has finished or fails | |
+
+**Shortest time between two starts** ignores events that come too soon after each other. With a backup step it is at least 15 minutes and with a power step at least 5, and a step that would set off its own event again is refused, so a schedule cannot go round in circles. Events while the panel is not running are missed. A Java app has no player events.
+
+## Share a log by link
+**Console → Share log** puts the newest console lines, or a file from the `logs` folder, on [mclo.gs](https://mclo.gs), a free site that Minecraft support usually asks for, and gives you the link. Anyone with the link can read the log.
+
+Enderite first takes out IP addresses, passwords, keys and what players type after `/login` or `/register`, as far as it recognises them. It cannot promise to find everything a plugin prints, so look through the log before you send the link. At most the newest 25,000 lines are shared. You need the console permission; the audit log records who shared what. The machine that runs the panel must be able to reach `api.mclo.gs`.
 
 ## Updating the server software
 

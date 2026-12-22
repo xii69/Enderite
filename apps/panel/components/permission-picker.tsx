@@ -1,9 +1,10 @@
 'use client';
-import { PERMISSIONS, type Permission, type ServerDto } from '@enderite/shared';
+import { PERMISSIONS, type Permission, type RoleDto, type ServerDto } from '@enderite/shared';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
 
-export type AccessDraft = { permissions: Set<Permission>; allServers: boolean; serverIds: Set<string> };
+/** With a role, `permissions` is what it was before the role was chosen: it comes back when the role is taken away again. */
+export type AccessDraft = { roleId: string | null; permissions: Set<Permission>; allServers: boolean; serverIds: Set<string> };
 
 const toggle = <T,>(set: Set<T>, v: T) => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); return n; };
 
@@ -43,11 +44,21 @@ export function ServerChoice({ all, ids, allLabel, onAll, onIds, servers }: { al
   );
 }
 
-export function PermissionPicker({ draft, setDraft, mine, servers }: { draft: AccessDraft; setDraft: (d: AccessDraft) => void; mine: readonly Permission[]; servers: ServerDto[] }) {
+export function PermissionPicker({ draft, setDraft, mine, servers, roles }: { roles: RoleDto[]; draft: AccessDraft; setDraft: (d: AccessDraft) => void; mine: readonly Permission[]; servers: ServerDto[] }) {
   const { t } = useT();
+  const role = roles.find((x) => x.id === draft.roleId);
   return (
     <div className="space-y-4">
-      <PermissionList value={draft.permissions} onChange={(permissions) => setDraft({ ...draft, permissions })} mine={mine} />
+      {roles.length > 0 && (
+        <label className="block max-w-md text-xs font-medium text-muted">{t('roles.choose')}
+          <select value={draft.roleId ?? ''} onChange={(e) => setDraft({ ...draft, roleId: e.target.value || null })} className="mt-1.5 block h-9 w-full rounded-md border border-border bg-bg px-3 text-sm font-normal text-fg">
+            <option value="">{t('roles.none')}</option>
+            {roles.map((x) => { const beyond = x.permissions.some((p) => !mine.includes(p)); return <option key={x.id} value={x.id} disabled={beyond && x.id !== draft.roleId}>{beyond ? t('roles.cannot', { name: x.name }) : x.name}</option>; })}
+          </select>
+        </label>
+      )}
+      {role ? <p className="text-xs text-muted">{role.permissions.length ? <span className="font-mono">{role.permissions.join(', ')}</span> : '—'}</p>
+        : <PermissionList value={draft.permissions} onChange={(permissions) => setDraft({ ...draft, permissions })} mine={mine} />}
       <ServerChoice all={draft.allServers} ids={draft.serverIds} allLabel={t('admins-page.allServersIncludingOnes')} servers={servers} onAll={(allServers) => setDraft({ ...draft, allServers })} onIds={(serverIds) => setDraft({ ...draft, serverIds })} />
     </div>
   );

@@ -7,8 +7,9 @@ import { forViewer, ServersService } from './servers.service';
 import { CloneService } from './clone.service';
 import { CreateServerDto, InstallDto, PowerDto, ServerListQuery, CloneServerDto, QuickCommandsDto, ServerOrderDto, ServerViewsDto, TransferDto, UpdateServerDto } from './servers.dto';
 import { TransferService } from './transfer.service';
-import { ArchiveDto, CommandDto, ExtractDto, GrepQuery, LogFileQuery, LogTailQuery, ReadFileQuery, RestoreCopyDto, ImportNameDto, MetricsQuery, MkdirDto, MoveCopyDto, PathQuery, PathsDto, RenameDto, SearchQuery, ShellDto, WriteFileDto } from './files.dto';
+import { ArchiveDto, CommandDto, ExtractDto, GrepQuery, LogFileQuery, LogShareDto, LogTailQuery, ReadFileQuery, RestoreCopyDto, ImportNameDto, MetricsQuery, MkdirDto, MoveCopyDto, PathQuery, PathsDto, RenameDto, SearchQuery, ShellDto, WriteFileDto } from './files.dto';
 import { FilesService } from './files.service';
+import { LogShareService } from './log-share.service';
 import { ShellService } from './shell.service';
 import { ServerMetricsService } from './servers.metrics';
 import { BackupsService } from '../backups/backups.service';
@@ -18,7 +19,7 @@ import { Put, Res } from '@nestjs/common';
 @ApiTags('servers') @ApiCookieAuth() @ApiBearerAuth()
 @Controller('servers')
 export class ServersController {
-  constructor(private readonly clones: CloneService, private readonly servers: ServersService, private readonly files: FilesService, private readonly metrics: ServerMetricsService, private readonly backups: BackupsService, private readonly access: AccessService, private readonly transfers: TransferService, private readonly shell: ShellService) {}
+  constructor(private readonly clones: CloneService, private readonly servers: ServersService, private readonly files: FilesService, private readonly metrics: ServerMetricsService, private readonly backups: BackupsService, private readonly access: AccessService, private readonly transfers: TransferService, private readonly shell: ShellService, private readonly logShare: LogShareService) {}
 
   /** What this caller may see of a server (see forViewer). */
   private view<T extends Parameters<typeof forViewer>[0]>(req: AuthedRequest, dto: T): T { return forViewer(dto, this.access.has(req.access!, ['servers.settings'])); }
@@ -117,6 +118,8 @@ export class ServersController {
   // ── logs ──
   @Get(':id/logs') @ApiOperation({ summary: 'The newest console lines (also of a stopped server).' })
   logs(@Param('id', ParseUUIDPipe) id: string, @Query() q: LogTailQuery) { return this.servers.logTail(id, q.tail ?? 500); }
+  @Post(':id/logs/share') @HttpCode(200) @ApiOperation({ summary: 'Put the newest console lines, or a log file, on mclo.gs and get the link. Anyone with the link can read it. Addresses, passwords and keys are taken out by pattern first.' })
+  shareLog(@Param('id', ParseUUIDPipe) id: string, @Body() dto: LogShareDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.logShare.share(id, dto.file, a.adminId, req.ip ?? null); }
   @Get(':id/logs/files') @ApiOperation({ summary: 'The log files in the server\'s logs folder, newest first.' })
   logFiles(@Param('id', ParseUUIDPipe) id: string) { return this.files.logFiles(id); }
   @Get(':id/logs/files/:name') @ApiOperation({ summary: 'A part of a log file, by line numbers and/or time of day. Reads .gz files too (at most 64 MiB unpacked). nextLine is the fromLine that continues; incomplete says why the rest could not be read.' })

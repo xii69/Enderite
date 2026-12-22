@@ -13,6 +13,7 @@ import { AppearanceCard, SiteAppearanceCard } from '@/components/appearance-card
 import { CategoryIconsCard } from '@/components/category-icons-card';
 import { useT } from '@/components/appearance-provider';
 import { InstallAppCard } from '@/components/install-app';
+import { PasskeysCard } from '@/components/passkeys-card';
 import { TokensCard } from '@/components/tokens-card';
 import { IpPolicyCard } from '@/components/ip-policy-card';
 import { useDialogs } from '@/components/ui/dialogs';
@@ -152,7 +153,7 @@ export default function SettingsPage() {
     <div className="space-y-6">
       <header><h1 className="text-xl font-semibold">{t('settings.title')}</h1><p className="text-sm text-muted">{t('settings.subtitle')}</p></header>
       <div className="grid items-start gap-6 xl:grid-cols-2">
-        <div className="min-w-0 space-y-6"><AppearanceCard /><CategoryIconsCard /><InstallAppCard /><PasswordForm /><TotpSection /><SessionsSection /><LoginHistorySection /><TokensCard /></div>
+        <div className="min-w-0 space-y-6"><AppearanceCard /><CategoryIconsCard /><InstallAppCard /><PasswordForm /><PasskeysCard /><TotpSection /><SessionsSection /><LoginHistorySection /><TokensCard /></div>
         <div className="min-w-0 space-y-6">
           {can('backups.destinations') && <Destinations />}
           {can('updates.manage') && <UpdatesCard />}
