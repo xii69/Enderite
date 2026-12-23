@@ -68,7 +68,7 @@ Restarting the daemon does not stop the Minecraft containers. Afterwards check t
 
 Open **Settings → Updates** in the panel. It checks the project's [GitHub releases](https://github.com/xii69/Enderite/releases) (also by itself every 6 hours, and tells your alert channels when a new version is out) and installs a new version with one click. Every release is signed; the panel refuses anything whose signature does not match the key that came with your install. It keeps a database dump first and rolls back by itself if the new version does not start.
 
-`update.sh` and the Updates card can be mixed: `update.sh` follows the newest code on `main`, the Updates card follows published releases. To stay on releases with `update.sh`, use `--ref` with the release tag, for example `sudo ./scripts/update.sh --ref v1.1.0`.
+`update.sh` and the Updates card can be mixed: `update.sh` follows the newest code on `main`, the Updates card follows published releases. To stay on releases with `update.sh`, use `--ref` with the release tag, for example `sudo ./scripts/update.sh --ref v1.2.0`.
 
 Remote nodes can update their daemon from the **Nodes** page when `"selfUpdate": true` is set in their `daemon.json`.
 The mechanics are in [Installing](../INSTALL.md#in-panel-updates-and-release-keys).
