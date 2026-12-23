@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, Power, RefreshCw, Search, Settings2, Trash2, Unlink, Upload } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
 import { api, uploadWithProgress } from '@/lib/api';
@@ -13,6 +13,7 @@ import { ModpackCard } from './modpack-card';
 import { PluginDetect } from './plugin-detect';
 import { PluginConfig } from './plugin-config';
 import { PluginProfiles } from './plugin-profiles';
+import { useUrlOpen, useUrlState } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 interface Installed extends InstalledPlugin { externalId: string | null; size: number; modified: string }
@@ -94,7 +95,6 @@ export function PluginsTab({ server }: { server: ServerDto }) {
   const [installed, setInstalled] = useState<Installed[] | null>(null);
   const [restart, setRestart] = useState(false);
   const [updates, setUpdates] = useState<Record<string, Update>>({});
-  const [source, setSource] = useState<Source>('modrinth');
   const [q, setQ] = useState('');
   const [wide, setWide] = useState(false);
   const [hits, setHits] = useState<Hit[] | null>(null);
@@ -105,13 +105,14 @@ export function PluginsTab({ server }: { server: ServerDto }) {
   const [busy, setBusy] = useState('');
   const [confirmRemove, setConfirmRemove] = useState('');
   const [dirs, setDirs] = useState<string[]>([]);
-  const [configFor, setConfigFor] = useState('');
+  const [configFor, setConfigFor] = useUrlOpen('config');
   const [dragging, setDragging] = useState(false);
   const [uploading, setUploading] = useState('');
   const isProxy = server.software === 'VELOCITY';
   const mods = isModLoader(server.software);
   const noun = contentNoun(server.software).toLowerCase(); // 'mods' | 'plugins'
   const sources = sourcesFor(server.software, SOURCES.map((x) => x.id));
+  const [source, setSource] = useUrlState<Source>('source', 'modrinth', sources);
 
   const loadInstalled = useCallback(async () => {
     try { const r = await api<{ plugins: Installed[]; restartRequired: boolean }>('GET', `/servers/${server.id}/plugins`); setInstalled(r.plugins); setRestart(r.restartRequired); } catch (e) { setError((e as Error).message); setInstalled([]); }
@@ -131,13 +132,16 @@ export function PluginsTab({ server }: { server: ServerDto }) {
     api<{ plugins: Update[] }>('GET', `/servers/${server.id}/plugins/updates`).then((r) => setUpdates(Object.fromEntries(r.plugins.map((u) => [u.fileName, u]))), () => undefined);
   }, [installed, autoDone, server.id]);
 
+  const searchId = useRef(0);
   const runSearch = useCallback(async (offset: number) => {
+    const mine = ++searchId.current;
     setError('');
     if (offset === 0) { setHits(null); setOpen(''); }
     try {
       const r = await api<{ hits: Hit[]; total: number }>('GET', `/servers/${server.id}/plugins/search?source=${source}&q=${encodeURIComponent(q)}&offset=${offset}${wide ? '&includeIncompatible=true' : ''}`);
+      if (mine !== searchId.current) return;
       setHits((cur) => (offset === 0 ? r.hits : [...(cur ?? []), ...r.hits])); setTotal(r.total);
-    } catch (e) { setError((e as Error).message); setHits((cur) => cur ?? []); }
+    } catch (e) { if (mine !== searchId.current) return; setError((e as Error).message); setHits((cur) => cur ?? []); }
   }, [server.id, source, q, wide]);
   useEffect(() => { void runSearch(0); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [source, wide, server.id]);
 

@@ -375,7 +375,7 @@ export default function ServerPage() {
   const { tab, home } = resolveTab(rawTab, mine, s?.software ?? 'PAPER', (x) => !s || can(TAB_PERM[x]));
   // the tab lives in the URL so the browser's back button steps between tabs and folders instead of leaving the server
   const [cloning, setCloning] = useState(false);
-  const setTab = (t: Tab) => urlp.set({ tab: t === home ? null : t, path: null, open: null });
+  const setTab = (t: Tab) => { if (t !== tab) urlp.only({ tab: t === home ? null : t }); };
   const [error, setError] = useState('');
   const [missing, setMissing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);

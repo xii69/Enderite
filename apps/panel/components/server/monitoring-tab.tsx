@@ -9,6 +9,7 @@ import { formatBytes } from '@/lib/utils';
 import { PerformanceCard } from './performance-card';
 import { DiskCard } from './disk-card';
 import { useAuth } from '@/components/auth-provider';
+import { useUrlState } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 interface Point { t: string; cpuPercent: number; memoryBytes: number; memoryLimitBytes: number; netRxBps: number; netTxBps: number; diskUsedBytes: number }
@@ -38,7 +39,7 @@ function Chart({ title, rows, series, format, domain, lines }: { title: string; 
 export function MonitoringTab({ server }: { server: ServerDto }) {
   const { t: tx } = useT();
   const { can } = useAuth();
-  const [range, setRange] = useState<(typeof RANGES)[number]>('1h');
+  const [range, setRange] = useUrlState<(typeof RANGES)[number]>('range', '1h', RANGES);
   const [data, setData] = useState<Metrics | null>(null);
   const [error, setError] = useState('');
 

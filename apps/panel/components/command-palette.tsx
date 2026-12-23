@@ -11,6 +11,7 @@ import { useAppearance, useT } from '@/components/appearance-provider';
 import { rankItems, type PaletteItem } from '@/lib/palette';
 import { softwareTitle } from '@/lib/servers';
 import { cn } from '@/lib/utils';
+import { useBackLayer, windowsSettled } from '@/lib/back-layer';
 
 const GROUP_KEY = { 'Go to': 'palette.goTo', Servers: 'palette.servers', Actions: 'palette.actions' } as const;
 
@@ -25,6 +26,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   const [at, setAt] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const seeServers = can('servers.view');
+  useBackLayer(onClose, open);
 
   useEffect(() => {
     if (!open) return;
@@ -47,7 +49,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   const shown = useMemo(() => rankItems(items, q), [items, q]);
   useEffect(() => { setAt(0); }, [q]);
-  const go = useCallback((it: PaletteItem | undefined) => { if (!it) return; onClose(); router.push(it.href); }, [onClose, router]);
+  const go = useCallback((it: PaletteItem | undefined) => { if (!it) return; onClose(); void windowsSettled().then(() => router.push(it.href)); }, [onClose, router]);
 
   if (!open) return null;
   return (

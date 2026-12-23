@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { DbInstanceDto, DbTaskDto, SqlColumnDto, SqlDatabaseDto, SqlIndexDto, SqlResultDto, SqlTableDto, SqlUserDto } from '@enderite/shared';
 import { api, upload } from '@/lib/api';
@@ -13,6 +13,8 @@ import { CopyButton, msg, SELECT } from './common';
 import { useDialogs } from '@/components/ui/dialogs';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
+import { useBackLayer } from '@/lib/back-layer';
+import { pageNumber, useUrlParams, useUrlState } from '@/lib/url-state';
 
 const B = (id: string) => `/databases/${id}`;
 const q = encodeURIComponent;
@@ -145,39 +147,85 @@ interface Described { columns: SqlColumnDto[]; indexes: SqlIndexDto[]; primaryKe
 interface Browsed { columns: string[]; rows: unknown[][]; total: number; totalExact: boolean; primaryKey: string[]; editable: boolean; page: number; pageSize: number }
 interface Flt { column: string; op: string; value: string }
 
-export function SqlDataTab({ inst, initialDb }: { inst: DbInstanceDto; initialDb?: string }) {
+/** Choosing a database and a table. What is chosen lives in the address, so going back steps through it. */
+export function SqlDataTab({ inst }: { inst: DbInstanceDto }) {
+  const { t: tx } = useT();
+  const url = useUrlParams();
+  const [dbs, setDbs] = useState<SqlDatabaseDto[]>([]);
+  const db = url.get('db') ?? dbs[0]?.name ?? '';
+  const [tables, setTables] = useState<SqlTableDto[]>([]);
+  const table = url.get('table') ?? '';
+  const [pageSize, setPageSize] = useState(50);
+  const [error, setError] = useState('');
+  const running = inst.state === 'RUNNING';
+
+  useEffect(() => { if (!running) return; api<SqlDatabaseDto[]>('GET', `${B(inst.id)}/databases`).then((d) => setDbs(d.filter((x) => !x.system))).catch((e) => setError(msg(e))); }, [inst.id, running]);
+  useEffect(() => {
+    setTables([]);
+    if (!db || !running) return;
+    let live = true;
+    api<SqlTableDto[]>('GET', `${B(inst.id)}/tables?database=${q(db)}`).then((r) => { if (live) { setTables(r); setError(''); } }).catch((e) => { if (live) setError(msg(e)); });
+    return () => { live = false; };
+  }, [db, inst.id, running]);
+
+  if (!running) return <Card><p className="text-sm text-muted">{tx('sql-tabs.startInstanceBrowseIts')}</p></Card>;
+  return (
+    <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
+      <Card className="p-3">
+        <Label>{tx('sql-tabs.database')}</Label>
+        <select aria-label={tx('sql-tabs.database')} className={SELECT} value={db} onChange={(e) => url.only({ tab: 'data', db: e.target.value })}>{dbs.length === 0 && <option value="">{tx('sql-tabs.noDatabases')}</option>}{dbs.map((d) => <option key={d.name}>{d.name}</option>)}</select>
+        <ul className="mt-3 max-h-[60vh] space-y-0.5 overflow-auto">
+          {tables.map((t) => (
+            <li key={t.name}><button onClick={() => { if (t.name !== table) url.only({ tab: 'data', db, table: t.name }); }} className={cn('flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm', table === t.name ? 'bg-surface-2' : 'text-muted hover:bg-surface-2 hover:text-fg')}>
+              <span className="truncate">{t.name}</span><span className="shrink-0 text-xs text-muted">{t.kind === 'VIEW' ? 'view' : t.rows !== null ? t.rows.toLocaleString('en-US') : ''}</span></button></li>
+          ))}
+          {db && tables.length === 0 && <li className="px-2 py-1.5 text-sm text-muted">{tx('sql-tabs.noTables')}</li>}
+        </ul>
+      </Card>
+
+      <div className="min-w-0 space-y-3">
+        {!table ? <Card><p className="text-sm text-muted">{tx('sql-tabs.chooseTableSeeIts')}</p></Card> : (
+          <SqlTable key={`${db}/${table}`} inst={inst} db={db} table={table} pageSize={pageSize} setPageSize={setPageSize} />
+        )}
+        <ErrorText>{error}</ErrorText>
+      </div>
+    </div>
+  );
+}
+
+/** The rows and the structure of one table. */
+function SqlTable({ inst, db, table, pageSize, setPageSize }: { inst: DbInstanceDto; db: string; table: string; pageSize: number; setPageSize: (n: number) => void }) {
   const { t: tx, tn } = useT();
   const { confirm: ask } = useDialogs();
   const { can } = useAuth();
   const canQuery = can('databases.query');
-  const [dbs, setDbs] = useState<SqlDatabaseDto[]>([]);
-  const [db, setDb] = useState(initialDb ?? '');
-  const [tables, setTables] = useState<SqlTableDto[]>([]);
-  const [table, setTable] = useState('');
+  const url = useUrlParams();
+  const page = pageNumber(url.get('page'));
+  const setPage = (n: number, mode: 'push' | 'replace' = 'push') => url.set({ page: n > 1 ? String(n) : null }, mode);
+  const [view, setView] = useUrlState<'rows' | 'structure'>('view', 'rows', ['rows', 'structure']);
   const [desc, setDesc] = useState<Described | null>(null);
   const [data, setData] = useState<Browsed | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
   const [sort, setSort] = useState<{ column: string; dir: 'asc' | 'desc' } | null>(null);
   const [filters, setFilters] = useState<Flt[]>([]);
   const [applied, setApplied] = useState<Flt[]>([]);
-  const [view, setView] = useState<'rows' | 'structure'>('rows');
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [edit, setEdit] = useState<{ mode: 'insert' | 'update'; row: number; values: Record<string, { v: string; isNull: boolean }>; orig: Record<string, unknown> } | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const running = inst.state === 'RUNNING';
+  const request = useRef(0);
+  useBackLayer(() => setEdit(null), edit !== null);
 
-  useEffect(() => { if (!running) return; api<SqlDatabaseDto[]>('GET', `${B(inst.id)}/databases`).then((d) => { setDbs(d.filter((x) => !x.system)); setDb((c) => c || d.find((x) => !x.system)?.name || ''); }).catch((e) => setError(msg(e))); }, [inst.id, running]);
-  useEffect(() => { if (!db || !running) { setTables([]); return; } setTable(''); setDesc(null); setData(null); api<SqlTableDto[]>('GET', `${B(inst.id)}/tables?database=${q(db)}`).then(setTables).catch((e) => setError(msg(e))); }, [db, inst.id, running]);
-  useEffect(() => { if (!table) return; setDesc(null); setPage(1); setSort(null); setFilters([]); setApplied([]); setSelected(new Set()); setEdit(null); api<Described>('GET', `${B(inst.id)}/table?database=${q(db)}&table=${q(table)}`).then(setDesc).catch((e) => setError(msg(e))); }, [table, db, inst.id]);
+  useEffect(() => { api<Described>('GET', `${B(inst.id)}/table?database=${q(db)}&table=${q(table)}`).then(setDesc).catch((e) => setError(msg(e))); }, [table, db, inst.id]);
+  // a row being edited is found by its place on the page, so another page ends the edit
+  useEffect(() => { setEdit(null); }, [page]);
 
   const browse = useCallback(async () => {
-    if (!table || !db) return;
+    const mine = ++request.current;
     try {
-      setData(await api<Browsed>('POST', `${B(inst.id)}/rows/browse`, { database: db, table, page, pageSize, sort: sort?.column, dir: sort?.dir, filters: applied.map((f) => ({ column: f.column, op: f.op, value: f.value })) }));
-      setError(''); setSelected(new Set());
-    } catch (e) { setError(msg(e)); }
+      const r = await api<Browsed>('POST', `${B(inst.id)}/rows/browse`, { database: db, table, page, pageSize, sort: sort?.column, dir: sort?.dir, filters: applied.map((f) => ({ column: f.column, op: f.op, value: f.value })) });
+      if (mine !== request.current) return; // going back and forth quickly: only the newest answer counts
+      setData(r); setError(''); setSelected(new Set());
+    } catch (e) { if (mine === request.current) setError(msg(e)); }
   }, [inst.id, db, table, page, pageSize, sort, applied]);
   useEffect(() => { void browse(); }, [browse]);
 
@@ -224,122 +272,105 @@ export function SqlDataTab({ inst, initialDb }: { inst: DbInstanceDto; initialDb
     if (!(await ask({ title: tn('sql-tabs.deleteRows', selected.size), body: tx('sql-tabs.fromCannotUndone', { table }), confirm: tx('common.delete'), danger: true }))) return;
     void act(() => api('POST', `${B(inst.id)}/rows/delete`, { database: db, table, keys: [...selected].map((i) => rowKey(data.columns, data.rows[i]!, data.primaryKey)) }));
   };
-  const toggleSort = (c: string) => { setPage(1); setSort((s) => (s?.column !== c ? { column: c, dir: 'asc' } : s.dir === 'asc' ? { column: c, dir: 'desc' } : null)); };
+  const toggleSort = (c: string) => { setPage(1, 'replace'); setSort((s) => (s?.column !== c ? { column: c, dir: 'asc' } : s.dir === 'asc' ? { column: c, dir: 'desc' } : null)); };
 
-  if (!running) return <Card><p className="text-sm text-muted">{tx('sql-tabs.startInstanceBrowseIts')}</p></Card>;
   return (
-    <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
-      <Card className="p-3">
-        <Label>{tx('sql-tabs.database')}</Label>
-        <select aria-label={tx('sql-tabs.database')} className={SELECT} value={db} onChange={(e) => setDb(e.target.value)}>{dbs.length === 0 && <option value="">{tx('sql-tabs.noDatabases')}</option>}{dbs.map((d) => <option key={d.name}>{d.name}</option>)}</select>
-        <ul className="mt-3 max-h-[60vh] space-y-0.5 overflow-auto">
-          {tables.map((t) => (
-            <li key={t.name}><button onClick={() => setTable(t.name)} className={cn('flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm', table === t.name ? 'bg-surface-2' : 'text-muted hover:bg-surface-2 hover:text-fg')}>
-              <span className="truncate">{t.name}</span><span className="shrink-0 text-xs text-muted">{t.kind === 'VIEW' ? 'view' : t.rows !== null ? t.rows.toLocaleString('en-US') : ''}</span></button></li>
-          ))}
-          {db && tables.length === 0 && <li className="px-2 py-1.5 text-sm text-muted">{tx('sql-tabs.noTables')}</li>}
-        </ul>
-      </Card>
+    <>
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-base font-medium">{table}</h3>
+          <div className="ml-2 flex rounded-md border border-border text-xs">{(['rows', 'structure'] as const).map((v) => <button key={v} onClick={() => setView(v)} className={cn('px-3 py-1.5 capitalize', view === v ? 'bg-surface-2' : 'text-muted')}>{v}</button>)}</div>
+          <div className="ml-auto flex gap-2">
+            {editable && selected.size > 0 && <Button size="sm" variant="danger" disabled={busy} onClick={removeSelected}><Trash2 size={14} />{tx('sql-tabs.delete2', { size: selected.size })}</Button>}
+            {editable && <Button size="sm" disabled={busy} onClick={startInsert}><Plus size={14} />{tx('sql-tabs.insertRow')}</Button>}
+          </div>
+        </div>
+        {data && !data.editable && desc?.kind === 'TABLE' && <p className="mt-2 text-xs text-muted">{tx('sql-tabs.tableHasNoPrimary')}</p>}
+        {desc?.kind === 'VIEW' && <p className="mt-2 text-xs text-muted">{tx('sql-tabs.viewsReadOnlyHere')}</p>}
 
-      <div className="min-w-0 space-y-3">
-        {!table ? <Card><p className="text-sm text-muted">{tx('sql-tabs.chooseTableSeeIts')}</p></Card> : (
-          <Card className="p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-base font-medium">{table}</h3>
-              <div className="ml-2 flex rounded-md border border-border text-xs">{(['rows', 'structure'] as const).map((v) => <button key={v} onClick={() => setView(v)} className={cn('px-3 py-1.5 capitalize', view === v ? 'bg-surface-2' : 'text-muted')}>{v}</button>)}</div>
-              <div className="ml-auto flex gap-2">
-                {editable && selected.size > 0 && <Button size="sm" variant="danger" disabled={busy} onClick={removeSelected}><Trash2 size={14} />{tx('sql-tabs.delete2', { size: selected.size })}</Button>}
-                {editable && <Button size="sm" disabled={busy} onClick={startInsert}><Plus size={14} />{tx('sql-tabs.insertRow')}</Button>}
+        {view === 'structure' && desc && (
+          <div className="mt-4 space-y-4">
+            <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs text-muted"><tr>{[tx('sql-tabs.column'), tx('sql-tabs.type'), tx('sql-tabs.null'), tx('sql-tabs.key'), tx('sql-tabs.default'), tx('sql-tabs.extra')].map((h) => <th key={h} className="py-1.5 pr-3 font-medium">{h}</th>)}</tr></thead>
+              <tbody className="divide-y divide-border">{desc.columns.map((c) => <tr key={c.name}><td className="py-1.5 pr-3 font-medium">{c.name}</td><td className="pr-3 font-mono text-xs">{c.type}</td><td className="pr-3">{c.nullable ? 'yes' : 'no'}</td><td className="pr-3">{c.key}</td><td className="pr-3 font-mono text-xs text-muted">{c.default ?? 'NULL'}</td><td className="pr-3 text-muted">{c.extra}</td></tr>)}</tbody></table></div>
+            {desc.indexes.length > 0 && <div><p className="text-xs font-medium text-muted">{tx('sql-tabs.indexes')}</p><ul className="mt-1 text-sm">{desc.indexes.map((i) => <li key={i.name}><span className="font-medium">{i.name}</span> <span className="text-muted">({i.columns.join(', ')}){i.unique ? ` ${tx('sql-tabs.unique')}` : ''} · {i.type}</span></li>)}</ul></div>}
+            <div><div className="flex items-center justify-between"><p className="text-xs font-medium text-muted">{tx('sql-tabs.createStatement')}</p><CopyButton text={desc.createSql} /></div><pre className="mt-1 max-h-72 overflow-auto rounded-md bg-bg p-3 text-xs">{desc.createSql}</pre></div>
+          </div>
+        )}
+
+        {view === 'rows' && (<>
+          <form className="mt-4 space-y-2" onSubmit={(e) => { e.preventDefault(); setPage(1, 'replace'); setApplied(filters.filter((f) => f.column)); }}>
+            {filters.map((f, i) => (
+              <div key={i} className="flex flex-wrap gap-2">
+                <select aria-label={tx('sql-tabs.filterColumn')} className={cn(SELECT, 'w-40')} value={f.column} onChange={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, column: e.target.value } : x)))}>{(data?.columns ?? []).map((c) => <option key={c}>{c}</option>)}</select>
+                <select aria-label={tx('sql-tabs.filterOperator')} className={cn(SELECT, 'w-36')} value={f.op} onChange={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, op: e.target.value } : x)))}>{FILTER_OPS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+                {FILTER_OPS.find((o) => o.value === f.op)?.needsValue && <Input aria-label={tx('sql-tabs.filterValue')} className="w-48" value={f.value} onChange={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />}
+                <Button type="button" size="icon" variant="ghost" aria-label={tx('sql-tabs.removeFilter')} onClick={() => { const n = filters.filter((_, j) => j !== i); setFilters(n); setApplied(n); setPage(1, 'replace'); }}><Trash2 size={14} /></Button>
+              </div>
+            ))}
+            <div className="flex gap-2">
+              <Button type="button" size="sm" variant="secondary" onClick={() => setFilters([...filters, { column: data?.columns[0] ?? '', op: 'eq', value: '' }])}><Plus size={14} />{tx('sql-tabs.filter')}</Button>
+              {filters.length > 0 && <Button type="submit" size="sm">{tx('sql-tabs.apply')}</Button>}
+            </div>
+          </form>
+
+          {data && (
+            <div className="mt-3 overflow-x-auto rounded-lg border border-border">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-surface-2 text-xs text-muted"><tr>
+                  {editable && <th className="w-8 px-2 py-2"><input type="checkbox" aria-label={tx('sql-tabs.selectAllRows')} checked={selected.size === data.rows.length && data.rows.length > 0} onChange={(e) => setSelected(e.target.checked ? new Set(data.rows.map((_, i) => i)) : new Set())} /></th>}
+                  {editable && <th className="w-8" />}
+                  {data.columns.map((c) => <th key={c} className="whitespace-nowrap px-3 py-2 font-medium"><button className="inline-flex items-center gap-1 hover:text-fg" onClick={() => toggleSort(c)}>{c}{data.primaryKey.includes(c) && <span title={tx('sql-tabs.primaryKey')}>🔑</span>}{sort?.column === c && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</button></th>)}
+                </tr></thead>
+                <tbody className="divide-y divide-border">
+                  {data.rows.map((r, i) => (
+                    <tr key={i} className="hover:bg-surface-2/50">
+                      {editable && <td className="px-2"><input type="checkbox" aria-label={tx('sql-tabs.selectRow', { value: i + 1 })} checked={selected.has(i)} onChange={() => setSelected((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; })} /></td>}
+                      {editable && <td><button className="p-1 text-muted hover:text-fg" aria-label={tx('sql-tabs.editRow', { value: i + 1 })} onClick={() => startEdit(i)}><Pencil size={13} /></button></td>}
+                      {r.map((v, ci) => <td key={ci} className={cn('max-w-xs px-3 py-1.5 align-top', v === null && 'italic text-muted', isBinary(v) && 'text-muted')} title={cellIsLong(v) ? String(v) : undefined}><span className={cn('block', cellIsLong(v) ? 'max-h-16 overflow-hidden whitespace-pre-wrap break-words' : 'truncate')}>{cellText(v)}</span></td>)}
+                    </tr>
+                  ))}
+                  {data.rows.length === 0 && <tr><td colSpan={data.columns.length + 2} className="px-3 py-6 text-center text-muted">{applied.length ? tx('sql-tabs.noRowsMatchFilters') : tx('sql-tabs.tableEmpty')}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {data && (
+            <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+              <span className="text-muted">{pageSummary(data.page, data.pageSize, data.total, data.rows.length, data.totalExact)}</span>
+              <div className="ml-auto flex items-center gap-2">
+                <select aria-label={tx('sql-tabs.rowsPerPage')} className={cn(SELECT, 'w-24')} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1, 'replace'); }}>{[25, 50, 100, 250, 500].map((n) => <option key={n} value={n}>{tx('sql-tabs.page', { n })}</option>)}</select>
+                <Button size="icon" variant="secondary" aria-label={tx('sql-tabs.previousPage')} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={14} /></Button>
+                <span className="text-xs text-muted">{page} / {lastPage(data.total, pageSize)}</span>
+                <Button size="icon" variant="secondary" aria-label={tx('sql-tabs.nextPage')} disabled={page >= lastPage(data.total, pageSize)} onClick={() => setPage(page + 1)}><ChevronRight size={14} /></Button>
               </div>
             </div>
-            {data && !data.editable && desc?.kind === 'TABLE' && <p className="mt-2 text-xs text-muted">{tx('sql-tabs.tableHasNoPrimary')}</p>}
-            {desc?.kind === 'VIEW' && <p className="mt-2 text-xs text-muted">{tx('sql-tabs.viewsReadOnlyHere')}</p>}
+          )}
+        </>)}
 
-            {view === 'structure' && desc && (
-              <div className="mt-4 space-y-4">
-                <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="text-xs text-muted"><tr>{[tx('sql-tabs.column'), tx('sql-tabs.type'), tx('sql-tabs.null'), tx('sql-tabs.key'), tx('sql-tabs.default'), tx('sql-tabs.extra')].map((h) => <th key={h} className="py-1.5 pr-3 font-medium">{h}</th>)}</tr></thead>
-                  <tbody className="divide-y divide-border">{desc.columns.map((c) => <tr key={c.name}><td className="py-1.5 pr-3 font-medium">{c.name}</td><td className="pr-3 font-mono text-xs">{c.type}</td><td className="pr-3">{c.nullable ? 'yes' : 'no'}</td><td className="pr-3">{c.key}</td><td className="pr-3 font-mono text-xs text-muted">{c.default ?? 'NULL'}</td><td className="pr-3 text-muted">{c.extra}</td></tr>)}</tbody></table></div>
-                {desc.indexes.length > 0 && <div><p className="text-xs font-medium text-muted">{tx('sql-tabs.indexes')}</p><ul className="mt-1 text-sm">{desc.indexes.map((i) => <li key={i.name}><span className="font-medium">{i.name}</span> <span className="text-muted">({i.columns.join(', ')}){i.unique ? ` ${tx('sql-tabs.unique')}` : ''} · {i.type}</span></li>)}</ul></div>}
-                <div><div className="flex items-center justify-between"><p className="text-xs font-medium text-muted">{tx('sql-tabs.createStatement')}</p><CopyButton text={desc.createSql} /></div><pre className="mt-1 max-h-72 overflow-auto rounded-md bg-bg p-3 text-xs">{desc.createSql}</pre></div>
-              </div>
-            )}
-
-            {view === 'rows' && (<>
-              <form className="mt-4 space-y-2" onSubmit={(e) => { e.preventDefault(); setPage(1); setApplied(filters.filter((f) => f.column)); }}>
-                {filters.map((f, i) => (
-                  <div key={i} className="flex flex-wrap gap-2">
-                    <select aria-label={tx('sql-tabs.filterColumn')} className={cn(SELECT, 'w-40')} value={f.column} onChange={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, column: e.target.value } : x)))}>{(data?.columns ?? []).map((c) => <option key={c}>{c}</option>)}</select>
-                    <select aria-label={tx('sql-tabs.filterOperator')} className={cn(SELECT, 'w-36')} value={f.op} onChange={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, op: e.target.value } : x)))}>{FILTER_OPS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-                    {FILTER_OPS.find((o) => o.value === f.op)?.needsValue && <Input aria-label={tx('sql-tabs.filterValue')} className="w-48" value={f.value} onChange={(e) => setFilters(filters.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />}
-                    <Button type="button" size="icon" variant="ghost" aria-label={tx('sql-tabs.removeFilter')} onClick={() => { const n = filters.filter((_, j) => j !== i); setFilters(n); setApplied(n); setPage(1); }}><Trash2 size={14} /></Button>
+        {edit && desc && (
+          <div className="mt-4 rounded-lg border border-accent/40 bg-bg p-4" role="dialog" aria-label={edit.mode === 'insert' ? tx('sql-tabs.insertRow') : tx('sql-tabs.editRow2')}>
+            <p className="text-sm font-medium">{edit.mode === 'insert' ? tx('sql-tabs.insertRowInto', { table }) : tx('sql-tabs.editRow3', { table })}</p>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {desc.columns.map((c) => {
+                const st = edit.values[c.name] ?? { v: '', isNull: false }; const ok = columnEditable(c); const long = c.type.toLowerCase().includes('text') || cellIsLong(st.v);
+                return (
+                  <div key={c.name}>
+                    <Label>{c.name} <span className="font-normal opacity-70">{c.type}{c.key === 'PRI' ? ` ${tx('sql-tabs.key2')}` : ''}{c.extra ? ` · ${c.extra}` : ''}</span></Label>
+                    {long ? <textarea aria-label={c.name} rows={3} disabled={!ok || st.isNull} className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm disabled:opacity-50" value={st.v} onChange={(e) => setEdit({ ...edit, values: { ...edit.values, [c.name]: { ...st, v: e.target.value } } })} />
+                      : <Input aria-label={c.name} disabled={!ok || st.isNull} value={st.v} placeholder={edit.mode === 'insert' && c.default !== null ? tx('sql-tabs.default2', { default: c.default }) : edit.mode === 'insert' && c.extra.includes('auto_increment') ? 'auto' : ''} onChange={(e) => setEdit({ ...edit, values: { ...edit.values, [c.name]: { ...st, v: e.target.value } } })} />}
+                    {ok && c.nullable && <label className="mt-1 flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={st.isNull} onChange={(e) => setEdit({ ...edit, values: { ...edit.values, [c.name]: { ...st, isNull: e.target.checked } } })} />NULL</label>}
+                    {!ok && <p className="mt-1 text-xs text-muted">{tx('sql-tabs.editableHere')}</p>}
                   </div>
-                ))}
-                <div className="flex gap-2">
-                  <Button type="button" size="sm" variant="secondary" onClick={() => setFilters([...filters, { column: data?.columns[0] ?? '', op: 'eq', value: '' }])}><Plus size={14} />{tx('sql-tabs.filter')}</Button>
-                  {filters.length > 0 && <Button type="submit" size="sm">{tx('sql-tabs.apply')}</Button>}
-                </div>
-              </form>
-
-              {data && (
-                <div className="mt-3 overflow-x-auto rounded-lg border border-border">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-surface-2 text-xs text-muted"><tr>
-                      {editable && <th className="w-8 px-2 py-2"><input type="checkbox" aria-label={tx('sql-tabs.selectAllRows')} checked={selected.size === data.rows.length && data.rows.length > 0} onChange={(e) => setSelected(e.target.checked ? new Set(data.rows.map((_, i) => i)) : new Set())} /></th>}
-                      {editable && <th className="w-8" />}
-                      {data.columns.map((c) => <th key={c} className="whitespace-nowrap px-3 py-2 font-medium"><button className="inline-flex items-center gap-1 hover:text-fg" onClick={() => toggleSort(c)}>{c}{data.primaryKey.includes(c) && <span title={tx('sql-tabs.primaryKey')}>🔑</span>}{sort?.column === c && (sort.dir === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />)}</button></th>)}
-                    </tr></thead>
-                    <tbody className="divide-y divide-border">
-                      {data.rows.map((r, i) => (
-                        <tr key={i} className="hover:bg-surface-2/50">
-                          {editable && <td className="px-2"><input type="checkbox" aria-label={tx('sql-tabs.selectRow', { value: i + 1 })} checked={selected.has(i)} onChange={() => setSelected((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; })} /></td>}
-                          {editable && <td><button className="p-1 text-muted hover:text-fg" aria-label={tx('sql-tabs.editRow', { value: i + 1 })} onClick={() => startEdit(i)}><Pencil size={13} /></button></td>}
-                          {r.map((v, ci) => <td key={ci} className={cn('max-w-xs px-3 py-1.5 align-top', v === null && 'italic text-muted', isBinary(v) && 'text-muted')} title={cellIsLong(v) ? String(v) : undefined}><span className={cn('block', cellIsLong(v) ? 'max-h-16 overflow-hidden whitespace-pre-wrap break-words' : 'truncate')}>{cellText(v)}</span></td>)}
-                        </tr>
-                      ))}
-                      {data.rows.length === 0 && <tr><td colSpan={data.columns.length + 2} className="px-3 py-6 text-center text-muted">{applied.length ? tx('sql-tabs.noRowsMatchFilters') : tx('sql-tabs.tableEmpty')}</td></tr>}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {data && (
-                <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
-                  <span className="text-muted">{pageSummary(data.page, data.pageSize, data.total, data.rows.length, data.totalExact)}</span>
-                  <div className="ml-auto flex items-center gap-2">
-                    <select aria-label={tx('sql-tabs.rowsPerPage')} className={cn(SELECT, 'w-24')} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(1); }}>{[25, 50, 100, 250, 500].map((n) => <option key={n} value={n}>{tx('sql-tabs.page', { n })}</option>)}</select>
-                    <Button size="icon" variant="secondary" aria-label={tx('sql-tabs.previousPage')} disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft size={14} /></Button>
-                    <span className="text-xs text-muted">{page} / {lastPage(data.total, pageSize)}</span>
-                    <Button size="icon" variant="secondary" aria-label={tx('sql-tabs.nextPage')} disabled={page >= lastPage(data.total, pageSize)} onClick={() => setPage(page + 1)}><ChevronRight size={14} /></Button>
-                  </div>
-                </div>
-              )}
-            </>)}
-
-            {edit && desc && (
-              <div className="mt-4 rounded-lg border border-accent/40 bg-bg p-4" role="dialog" aria-label={edit.mode === 'insert' ? tx('sql-tabs.insertRow') : tx('sql-tabs.editRow2')}>
-                <p className="text-sm font-medium">{edit.mode === 'insert' ? tx('sql-tabs.insertRowInto', { table }) : tx('sql-tabs.editRow3', { table })}</p>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {desc.columns.map((c) => {
-                    const st = edit.values[c.name] ?? { v: '', isNull: false }; const ok = columnEditable(c); const long = c.type.toLowerCase().includes('text') || cellIsLong(st.v);
-                    return (
-                      <div key={c.name}>
-                        <Label>{c.name} <span className="font-normal opacity-70">{c.type}{c.key === 'PRI' ? ` ${tx('sql-tabs.key2')}` : ''}{c.extra ? ` · ${c.extra}` : ''}</span></Label>
-                        {long ? <textarea aria-label={c.name} rows={3} disabled={!ok || st.isNull} className="w-full rounded-md border border-border bg-bg px-3 py-2 text-sm disabled:opacity-50" value={st.v} onChange={(e) => setEdit({ ...edit, values: { ...edit.values, [c.name]: { ...st, v: e.target.value } } })} />
-                          : <Input aria-label={c.name} disabled={!ok || st.isNull} value={st.v} placeholder={edit.mode === 'insert' && c.default !== null ? tx('sql-tabs.default2', { default: c.default }) : edit.mode === 'insert' && c.extra.includes('auto_increment') ? 'auto' : ''} onChange={(e) => setEdit({ ...edit, values: { ...edit.values, [c.name]: { ...st, v: e.target.value } } })} />}
-                        {ok && c.nullable && <label className="mt-1 flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={st.isNull} onChange={(e) => setEdit({ ...edit, values: { ...edit.values, [c.name]: { ...st, isNull: e.target.checked } } })} />NULL</label>}
-                        {!ok && <p className="mt-1 text-xs text-muted">{tx('sql-tabs.editableHere')}</p>}
-                      </div>
-                    );
-                  })}
-                </div>
-                {edit.mode === 'insert' && <p className="mt-2 text-xs text-muted">{tx('sql-tabs.emptyFieldsUseColumn')}</p>}
-                <div className="mt-3 flex gap-2"><Button size="sm" disabled={busy} onClick={save}>{edit.mode === 'insert' ? tx('sql-tabs.insert') : tx('sql-tabs.saveChanges')}</Button><Button size="sm" variant="ghost" onClick={() => setEdit(null)}>{tx('common.cancel')}</Button></div>
-              </div>
-            )}
-          </Card>
+                );
+              })}
+            </div>
+            {edit.mode === 'insert' && <p className="mt-2 text-xs text-muted">{tx('sql-tabs.emptyFieldsUseColumn')}</p>}
+            <div className="mt-3 flex gap-2"><Button size="sm" disabled={busy} onClick={save}>{edit.mode === 'insert' ? tx('sql-tabs.insert') : tx('sql-tabs.saveChanges')}</Button><Button size="sm" variant="ghost" onClick={() => setEdit(null)}>{tx('common.cancel')}</Button></div>
+          </div>
         )}
-        <ErrorText>{error}</ErrorText>
-      </div>
-    </div>
+      </Card>
+      <ErrorText>{error}</ErrorText>
+    </>
   );
 }
 

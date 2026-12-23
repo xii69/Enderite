@@ -90,7 +90,6 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   const listRef = useRef<HTMLDivElement>(null);
   const filterRef = useRef<HTMLInputElement>(null);
   const reqId = useRef(0);
-  const pushedOpen = useRef(false);
   const dragDepth = useRef(0);
   const dirty = !!open && open.value !== open.original;
 
@@ -150,27 +149,44 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   }
 
   // search by name below the current folder (or the whole server from the root)
-  async function runSearch(text: string) {
+  const find = url.get('find') ?? '';
+  const [findAgain, setFindAgain] = useState(0);
+  function runSearch(text: string) {
     const query = text.trim();
-    if (query.length < 2) { setFound(null); return; }
-    setSearching(true); setError('');
-    try {
-      const r = await api<{ matches: FoundRow[]; truncated: boolean; folders: number }>('GET', `/servers/${server.id}/files/search?q=${q(query)}${dir ? `&path=${q(dir)}` : ''}`);
-      setFound({ query, ...r });
-    } catch (e) { setError((e as Error).message); } finally { setSearching(false); }
+    if (query.length < 2) return url.close('find');
+    if (query === find) setFindAgain((n) => n + 1);
+    else if (find) url.set({ find: query });
+    else url.open({ find: query });
   }
+  useEffect(() => {
+    setFound(null);
+    if (find.length < 2) return;
+    let live = true;
+    setSearching(true); setError('');
+    api<{ matches: FoundRow[]; truncated: boolean; folders: number }>('GET', `/servers/${server.id}/files/search?q=${q(find)}${dir ? `&path=${q(dir)}` : ''}`)
+      .then((r) => { if (live) setFound({ query: find, ...r }); })
+      .catch((e) => { if (live) setError((e as Error).message); })
+      .finally(() => { if (live) setSearching(false); });
+    return () => { live = false; setSearching(false); };
+  }, [find, findAgain, dir, server.id]);
 
   // image preview: fetched with the session cookie and shown from a blob, so nothing is cached under a guessable URL
   useEffect(() => () => { if (preview?.url) URL.revokeObjectURL(preview.url); }, [preview?.url]);
-  async function showImage(name: string) {
+  const previewName = url.get('preview');
+  useEffect(() => {
+    if (!previewName) { setPreview(null); return; }
+    const name = previewName;
+    let live = true;
     setPreview({ name, url: null, error: '' });
-    try {
+    void (async () => {
       const res = await fetch(`/api/v1/servers/${server.id}/files/download?path=${q(joinPath(dir, name))}`, { credentials: 'same-origin' });
       if (!res.ok) throw new Error(tx('files-tab.couldLoadImage', { status: res.status }));
       const blob = await res.blob();
-      setPreview({ name, url: URL.createObjectURL(blob), error: '' });
-    } catch (e) { setPreview({ name, url: null, error: (e as Error).message }); }
-  }
+      if (live) setPreview({ name, url: URL.createObjectURL(blob), error: '' });
+    })().catch((e) => { if (live) setPreview({ name, url: null, error: (e as Error).message }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewName, dir, server.id]);
 
   const visible = useMemo(() => sortEntries((entries ?? []).filter((e) => matchesFilter(e.name, filter)), sort), [entries, filter, sort]);
   const order = useMemo(() => visible.map((e) => e.name), [visible]);
@@ -178,7 +194,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   const selNames = useMemo(() => order.filter((n) => sel.has(n)), [order, sel]);
   const selSize = useMemo(() => selNames.reduce((a, n) => a + (byName.get(n)?.type === 'file' ? byName.get(n)?.size ?? 0 : 0), 0), [selNames, byName]);
 
-  const navigate = (p: string) => { setOpen(null); url.set({ path: p || null, open: null }); };
+  const navigate = (p: string) => { setOpen(null); url.set({ path: p || null, open: null, preview: null, find: null }); };
   const nav = { back: () => window.history.back(), forward: () => window.history.forward() };
 
   // ───────── running things ─────────
@@ -308,16 +324,16 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
     const r = clickSelection(order, sel, anchor, name, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey });
     setSel(r.selected); setAnchor(r.anchor); setCursor(name);
   };
-  const edit = (name: string) => { pushedOpen.current = true; url.set({ open: name }); };
+  const edit = (name: string) => { url.open({ open: name, preview: null }); };
   const closeEditor = async () => {
     if (dirty && !(await ask({ title: tx('files-tab.discardUnsavedChanges'), body: tx('files-tab.changesYouMadeEditor'), confirm: tx('files-tab.discard'), danger: true }))) return;
-    if (pushedOpen.current) { pushedOpen.current = false; window.history.back(); } else url.set({ open: null }, 'replace');
+    url.close('open');
   };
   const openEntry = (e: FileEntry) => {
     if (e.type === 'dir') return navigate(joinPath(dir, e.name));
     if (isArchiveName(e.name)) return extract(e.name, true);
     if (looksEditable(e)) return edit(e.name);
-    if (e.type === 'file' && canPreview(e.name, e.size)) return void showImage(e.name);
+    if (e.type === 'file' && canPreview(e.name, e.size)) return url.open({ preview: e.name, open: null });
     if (e.type === 'file') download([e.name]);
   };
   async function save() {
@@ -463,7 +479,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
               onKeyDown={(e) => { if (e.key === 'Escape') { setFilter(''); listRef.current?.focus(); } else if (e.key === 'ArrowDown') { e.preventDefault(); listRef.current?.focus(); } }}
               className="h-9 w-40 rounded-md border border-border bg-surface pl-8 pr-2 text-sm focus:w-56 sm:transition-[width]" />
           </div>
-          <form className="flex items-center gap-1" role="search" onSubmit={(e) => { e.preventDefault(); void runSearch(new FormData(e.currentTarget).get('q') as string ?? ''); }}>
+          <form className="flex items-center gap-1" role="search" onSubmit={(e) => { e.preventDefault(); runSearch(new FormData(e.currentTarget).get('q') as string ?? ''); }}>
             <input name="q" type="search" aria-label={tx('files-tab.findFilesName')} placeholder={dir ? tx('files-tab.findFolder') : tx('files-tab.findServer')} minLength={2} maxLength={100}
               onChange={(e) => { if (!e.target.value) setFound(null); }}
               className="h-9 w-44 rounded-md border border-border bg-surface px-2 text-sm" />
@@ -600,7 +616,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
         <Card className="space-y-2 p-4" aria-label={tx('files-tab.searchResults')} data-testid="search-results">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-sm font-medium">{found.matches.length === 0 ? tx('files-tab.nothingNamed', { query: found.query }) : tx('files-tab.for', { plural: plural(found.matches.length, 'match'), query: found.query })}{dir ? ` in ${dir}` : ''}</h3>
-            <Button size="sm" variant="ghost" onClick={() => setFound(null)}>{tx('files-tab.clear')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => url.close('find')}>{tx('files-tab.clear')}</Button>
           </div>
           {found.matches.length > 0 && (
             <ul className="max-h-64 divide-y divide-border overflow-auto rounded-md border border-border text-sm">
@@ -609,7 +625,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
                 return (
                   <li key={m.path}>
                     <button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-surface-2"
-                      onClick={() => { setFound(null); if (m.type === 'dir') navigate(m.path); else url.set({ path: parent || null, open: null }); }}>
+                      onClick={() => navigate(m.type === 'dir' ? m.path : parent)}>
                       {m.type === 'dir' ? <Folder size={14} className="shrink-0 text-accent" aria-hidden /> : <FileIcon size={14} className="shrink-0 text-muted" aria-hidden />}
                       <span className="min-w-0 flex-1 truncate font-mono">{m.path}</span>
                       {m.type === 'file' && <span className="shrink-0 text-xs text-muted">{formatBytes(m.size)}</span>}
@@ -629,7 +645,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
             <h3 className="truncate font-mono text-sm">{joinPath(dir, preview.name)}</h3>
             <div className="flex gap-1.5">
               <Button size="sm" variant="secondary" onClick={() => download([preview.name])}><Download size={14} aria-hidden />{tx('files-tab.download')}</Button>
-              <Button size="sm" variant="ghost" onClick={() => setPreview(null)}>{tx('files-tab.close')}</Button>
+              <Button size="sm" variant="ghost" onClick={() => url.close('preview')}>{tx('files-tab.close')}</Button>
             </div>
           </div>
           {preview.error ? <ErrorText>{preview.error}</ErrorText>

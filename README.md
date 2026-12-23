@@ -74,7 +74,7 @@ webhook, or as push notifications in the browser or the installed app.
 jump to any page or server. Eleven themes, and ten languages: English, Spanish, French, German, Portuguese, Russian, Turkish,
 Persian, Arabic and Chinese.
 
-**An API.** Everything the panel does goes through a documented REST API. Create a token under **Settings** and read the
+**An API.** Everything the panel does goes through a documented REST API. Create a token under **Settings → API tokens** and read the
 reference at `/api/docs` on your panel (you need to be signed in or send the token).
 
 ## How it works
@@ -134,7 +134,7 @@ When the installer finishes it prints the panel address and the first administra
 saved in `/root/enderite-admin.txt` (readable by root only); delete that file once you have saved the password somewhere safe.
 
 1. Open the address and sign in.
-2. Turn on **two-factor authentication** in **Settings**.
+2. Turn on **two-factor authentication** in **Settings → Security**.
 3. Choose **Servers → New server**, pick the software and version, and start it.
 
 New servers can only be reached from the machine itself until you choose otherwise on the server's **Network** tab. When you

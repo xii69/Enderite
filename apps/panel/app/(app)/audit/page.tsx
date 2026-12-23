@@ -1,5 +1,5 @@
 'use client';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, Search } from 'lucide-react';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/button';
@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/card';
 import { ErrorText, Input, Label } from '@/components/ui/input';
 import { timeAgo } from '@/lib/utils';
 import { EMPTY_FILTERS, activeFilterCount, auditExportPath, auditQuery, groupActions, summarizeMetadata, type AuditFilters, actionLabel } from '@/lib/audit';
+import { pageNumber, useUrlParams } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 interface Row { id: string; action: string; success: boolean; targetType: string | null; targetId: string | null; ip: string | null; tokenName: string | null; metadata: unknown; createdAt: string; admin: { username: string } | null }
@@ -17,22 +18,34 @@ const SELECT = 'h-9 w-full rounded-md border border-border bg-bg px-3 text-sm';
 
 export default function AuditPage() {
   const { t, tn } = useT();
+  // the applied filters and the page live in the address, so going back returns to the list as it was
+  const url = useUrlParams();
+  const page = pageNumber(url.get('page'));
+  const inUrl = JSON.stringify(Object.keys(EMPTY_FILTERS).map((k) => url.get(k) ?? ''));
+  const applied = useMemo(() => {
+    const values = JSON.parse(inUrl) as string[];
+    return Object.fromEntries(Object.keys(EMPTY_FILTERS).map((k, i) => [k, values[i]])) as unknown as AuditFilters;
+  }, [inUrl]);
   const [draft, setDraft] = useState<AuditFilters>(EMPTY_FILTERS);
-  const [applied, setApplied] = useState<AuditFilters>(EMPTY_FILTERS);
-  const [page, setPage] = useState(1);
+  useEffect(() => { setDraft(applied); }, [applied]);
+  const setPage = (n: number) => url.set({ page: n > 1 ? String(n) : null });
   const [data, setData] = useState<Page | null>(null);
   const [facets, setFacets] = useState<Facets>({ actions: [], admins: [], targetTypes: [] });
   const [err, setErr] = useState('');
 
+  const request = useRef(0);
   const load = useCallback(async () => {
-    try { setData(await api<Page>('GET', `/audit-logs${auditQuery(applied, page, PAGE_SIZE)}`)); setErr(''); }
-    catch (e) { setErr((e as Error).message); }
+    const mine = ++request.current;
+    try {
+      const r = await api<Page>('GET', `/audit-logs${auditQuery(applied, page, PAGE_SIZE)}`);
+      if (mine === request.current) { setData(r); setErr(''); }
+    } catch (e) { if (mine === request.current) setErr((e as Error).message); }
   }, [applied, page]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { api<Facets>('GET', '/audit-logs/facets').then(setFacets).catch(() => undefined); }, []);
 
-  function apply(e: FormEvent) { e.preventDefault(); setPage(1); setApplied({ ...draft }); }
-  function reset() { setDraft(EMPTY_FILTERS); setApplied(EMPTY_FILTERS); setPage(1); }
+  function apply(e: FormEvent) { e.preventDefault(); url.only({ ...draft }); }
+  function reset() { setDraft(EMPTY_FILTERS); url.only({}); }
   const set = <K extends keyof AuditFilters>(k: K, v: AuditFilters[K]) => setDraft((d) => ({ ...d, [k]: v }));
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const active = activeFilterCount(applied);

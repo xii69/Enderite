@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { ErrorText, Input, Label } from '@/components/ui/input';
 import { useDialogs } from '@/components/ui/dialogs';
+import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 /** Global S3-compatible backup destinations. Secrets are write-only: the API never returns them. */
@@ -14,7 +15,7 @@ export function Destinations() {
   const { t } = useT();
   const { confirm: ask } = useDialogs();
   const [items, setItems] = useState<DestinationDto[] | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useUrlOpen('destination');
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +41,7 @@ export function Destinations() {
   }
   return (
     <Card className="space-y-3">
-      <div className="flex items-center justify-between"><CardTitle>{t('destinations.backupDestinationsS3')}</CardTitle><Button size="sm" variant="secondary" onClick={() => setAdding((a) => !a)}><Cloud size={14} aria-hidden /> {adding ? t('common.cancel') : t('destinations.addS3Bucket')}</Button></div>
+      <div className="flex items-center justify-between"><CardTitle>{t('destinations.backupDestinationsS3')}</CardTitle><Button size="sm" variant="secondary" onClick={() => setAdding(!adding)}><Cloud size={14} aria-hidden /> {adding ? t('common.cancel') : t('destinations.addS3Bucket')}</Button></div>
       <p className="text-xs text-muted">{t('destinations.worksAwsS3Minio')}</p>
       <ErrorText>{error}</ErrorText>
       {note && <p role="status" className="flex items-center gap-2 text-sm text-ok"><CheckCircle2 size={14} aria-hidden /> {note}</p>}

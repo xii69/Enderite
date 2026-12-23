@@ -45,7 +45,7 @@ Type a command, press **Run**, read the output and the exit code. Each command r
 - The node needs the protocol 16 daemon (update it if the tab reports this).
 ## Which tab a server opens on
 
-A server opens on its **Overview** unless you choose otherwise: **Settings → Section a server opens on** (for example **Console**). It applies to your account only; see [Language and themes](appearance.md#the-section-a-server-opens-on).
+A server opens on its **Overview** unless you choose otherwise: **Settings → Appearance → Section a server opens on** (for example **Console**). It applies to your account only; see [Language and themes](appearance.md#the-section-a-server-opens-on).
 
 ## A server's icon
 

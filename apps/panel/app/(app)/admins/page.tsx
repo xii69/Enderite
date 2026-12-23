@@ -9,6 +9,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { ErrorText, Input, Label } from '@/components/ui/input';
 import { timeAgo } from '@/lib/utils';
 import { useDialogs } from '@/components/ui/dialogs';
+import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { RolesCard } from '@/components/roles-card';
 import { PermissionPicker, type AccessDraft } from '@/components/permission-picker';
@@ -18,7 +19,8 @@ const body = (d: AccessDraft) => ({ ...(d.roleId ? { roleId: d.roleId } : { perm
 function Row({ a, servers, roles, mine, selfId, reload }: { a: AdminAccountDto; roles: RoleDto[]; servers: ServerDto[]; mine: readonly Permission[]; selfId: string; reload: () => void }) {
   const { t, tn } = useT();
   const { confirm: ask } = useDialogs();
-  const [open, setOpen] = useState(false);
+  const [openId, setOpenId] = useUrlOpen('admin');
+  const open = openId === a.id;
   const [draft, setDraft] = useState<AccessDraft>({ roleId: a.roleId, permissions: new Set(a.permissions), allServers: a.allServers, serverIds: new Set(a.serverIds) });
   const role = roles.find((x) => x.id === a.roleId);
   const [pw, setPw] = useState('');
@@ -39,7 +41,7 @@ function Row({ a, servers, roles, mine, selfId, reload }: { a: AdminAccountDto; 
           </p>
           <p className="text-xs text-muted">{a.isOwner ? t('admins-page.fullAccessEverything') : `${role ? `${role.name} · ` : ''}${tn('admins-page.permissions', a.permissions.length)} · ${a.allServers ? t('admins-page.allServers') : tn('admins-page.servers', a.serverIds.length)}`} · {a.totpEnabled ? t('admins-page.2fa') : t('admins-page.2faOff')} {t('admins-page.created', { timeAgo: timeAgo(a.createdAt) })}</p>
         </div>
-        {!locked && <Button size="sm" variant="secondary" onClick={() => setOpen(!open)} aria-expanded={open}>{open ? t('admins-page.close') : t('common.edit')}</Button>}
+        {!locked && <Button size="sm" variant="secondary" onClick={() => setOpenId(open ? '' : a.id)} aria-expanded={open}>{open ? t('admins-page.close') : t('common.edit')}</Button>}
       </div>
       {open && !locked && (
         <div className="space-y-4 border-t border-border pt-4">
@@ -67,7 +69,7 @@ export default function AdminsPage() {
   const [servers, setServers] = useState<ServerDto[]>([]);
   const [roles, setRoles] = useState<RoleDto[]>([]);
   const [error, setError] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useUrlOpen('add');
   const [name, setName] = useState(''); const [pw, setPw] = useState('');
   const [draft, setDraft] = useState<AccessDraft>({ roleId: null, permissions: new Set<Permission>(['servers.view']), allServers: false, serverIds: new Set() });
   const load = useCallback(() => Promise.all([api<AdminAccountDto[]>('GET', '/admins'), api<RoleDto[]>('GET', '/roles')]).then(([a, r]) => { setRows(a); setRoles(r); setError(''); }).catch((e) => setError((e as Error).message)), []);
@@ -81,7 +83,7 @@ export default function AdminsPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{t('admins-page.administrators')}</h1><p className="text-sm text-muted">{t('admins-page.eachAdministratorGetsExactly')}</p></div>
-        <Button onClick={() => setCreating(!creating)} aria-expanded={creating}><Plus size={15} aria-hidden />{t('admins-page.newAdministrator')}</Button>
+        <Button onClick={() => setCreating(!creating)} aria-expanded={!!creating}><Plus size={15} aria-hidden />{t('admins-page.newAdministrator')}</Button>
       </header>
       <ErrorText>{error}</ErrorText>
       {creating && (

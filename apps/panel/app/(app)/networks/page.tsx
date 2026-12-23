@@ -8,6 +8,7 @@ import { scopeLabel, validNetworkName, validSubnet } from '@/lib/networking';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { ErrorText, Input, Label } from '@/components/ui/input';
+import { useUrlParams } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
 
@@ -19,7 +20,8 @@ const SELECT = 'h-9 w-full rounded-md border border-border bg-bg px-3 text-sm';
 export default function NetworksPage() {
   const { t } = useT();
   const [nodes, setNodes] = useState<NodeDto[] | null>(null);
-  const [nodeId, setNodeId] = useState('');
+  const url = useUrlParams();
+  const nodeId = url.get('node') ?? nodes?.[0]?.id ?? '';
   const [nets, setNets] = useState<Net[] | null>(null);
   const [ports, setPorts] = useState<{ rangeStart: number; rangeEnd: number; ports: PortRow[] } | null>(null);
   const [error, setError] = useState('');
@@ -29,7 +31,7 @@ export default function NetworksPage() {
   const [checked, setChecked] = useState<(Check & { asked: string }) | null>(null);
   const [confirmDel, setConfirmDel] = useState('');
 
-  useEffect(() => { api<NodeDto[]>('GET', '/nodes').then((n) => { setNodes(n); setNodeId((cur) => cur || n[0]?.id || ''); }).catch((e) => setError((e as Error).message)); }, []);
+  useEffect(() => { api<NodeDto[]>('GET', '/nodes').then((n) => { setNodes(n); }).catch((e) => setError((e as Error).message)); }, []);
 
   const load = useCallback(async () => {
     if (!nodeId) return;
@@ -68,7 +70,7 @@ export default function NetworksPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{t('networks-page.networksPorts')}</h1><p className="mt-1 text-sm text-muted">{t('networks-page.dockerNetworksLetServers')}</p></div>
-        <div className="w-56"><Label htmlFor="node">{t('networks-page.node')}</Label><select id="node" className={SELECT} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>{nodes?.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></div>
+        <div className="w-56"><Label htmlFor="node">{t('networks-page.node')}</Label><select id="node" className={SELECT} value={nodeId} onChange={(e) => url.set({ node: e.target.value })}>{nodes?.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></div>
       </div>
       <ErrorText>{error}</ErrorText>
       {note && <p role="status" className="rounded-md border border-ok/30 bg-ok/10 px-3 py-2 text-sm text-ok">{note}</p>}

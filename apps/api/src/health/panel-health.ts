@@ -16,7 +16,7 @@ export function daemonSection(nodes: NodeFact[], latest: number): Section {
     if (n.status === 'OFFLINE') f.push({ level: 'bad', title: `${n.name} is offline`, detail: n.lastSeenAt ? `Last seen ${n.lastSeenAt.toISOString()}. Servers on it cannot be managed until it is back.` : 'It has never answered.', href });
     else if (n.status === 'UNKNOWN') f.push({ level: 'warn', title: `${n.name} has not been checked yet`, detail: 'The first health check has not completed.', href });
     else if (n.protocol === null) f.push({ level: 'warn', title: `${n.name}: version unknown`, detail: 'The daemon did not report its protocol.', href });
-    else if (n.protocol < latest) f.push({ level: 'warn', title: `${n.name} runs an older daemon (protocol ${n.protocol}, current ${latest})`, detail: `${n.version ? `Version ${n.version}. ` : ''}It works, but newer features are not available on it until its daemon is updated.`, href: '/settings' });
+    else if (n.protocol < latest) f.push({ level: 'warn', title: `${n.name} runs an older daemon (protocol ${n.protocol}, current ${latest})`, detail: `${n.version ? `Version ${n.version}. ` : ''}It works, but newer features are not available on it until its daemon is updated.`, href: '/settings?tab=updates' });
   }
   return section('daemons', 'Nodes and daemons', f, nodes.length ? 'Every node answers and runs the current daemon protocol' : 'No nodes yet');
 }

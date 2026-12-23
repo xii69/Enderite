@@ -31,17 +31,17 @@ A role is a named set of permissions, such as "Helper" or "Builder". Make one un
 You can only make, change, give or delete a role whose permissions you all have yourself. A role that somebody else gave you cannot be changed by you.
 
 ## Protect your account
-- Turn on **2FA** in Settings and store the recovery codes.
-- Add a **passkey** in Settings to sign in with your fingerprint, face, device PIN or a security key instead of the password and 2FA code. Your password keeps working. Passkeys need the panel to be opened by a **domain name over HTTPS** with a certificate the browser trusts; browsers do not offer them for an IP address. A passkey belongs to the domain it was made on, so after a change of domain you add a new one.
-- Sessions (Settings) can be listed and revoked. Changing your password signs out your other sessions.
-- **API tokens** (Settings) are for scripts and other programs. They are shown once and can be revoked. Give each one only what it needs: read-only, chosen permissions, chosen servers, chosen IP addresses, an end date. No token can create other tokens or change administrators. See [Using the API](api.md).
+- Turn on **2FA** in Settings → Security and store the recovery codes.
+- Add a **passkey** in Settings → Security to sign in with your fingerprint, face, device PIN or a security key instead of the password and 2FA code. Your password keeps working. Passkeys need the panel to be opened by a **domain name over HTTPS** with a certificate the browser trusts; browsers do not offer them for an IP address. A passkey belongs to the domain it was made on, so after a change of domain you add a new one.
+- Sessions (Settings → Security) can be listed and revoked. Changing your password signs out your other sessions.
+- **API tokens** (Settings → API tokens) are for scripts and other programs. They are shown once and can be revoked. Give each one only what it needs: read-only, chosen permissions, chosen servers, chosen IP addresses, an end date. No token can create other tokens or change administrators. See [Using the API](api.md).
 - Repeated wrong passwords lock an account for a while.
 
 ## Sessions and sign-in history
-**Settings → Active sessions** lists every browser signed in to your account, with its address and when it was last used; **Sign out all other browsers** ends all but this one. **Sign-in history** shows the last 50 attempts on your account, including passkeys, wrong passwords and wrong 2FA codes. If you see an attempt you do not recognise, change your password.
+**Settings → Security → Active sessions** lists every browser signed in to your account, with its address and when it was last used; **Sign out all other browsers** ends all but this one. **Sign-in history** shows the last 50 attempts on your account, including passkeys, wrong passwords and wrong 2FA codes. If you see an attempt you do not recognise, change your password.
 
 ## Who can reach the panel
-Owner only: **Settings → Who can reach the panel**. By default every address can reach the panel's API (and must still sign in). You can instead allow only some:
+Owner only: **Settings → Security → Who can reach the panel**. By default every address can reach the panel's API (and must still sign in). You can instead allow only some:
 
 - **Addresses and ranges**: one per line, IPv4 or IPv6, a single address (`203.0.113.7`) or a range (`203.0.113.0/24`, `2001:db8::/32`).
 - **Countries**: two-letter codes. Enderite downloads each country's address ranges from ipdeny.com when you save, and keeps them until you tick "Download the country ranges again". Country ranges are approximate: VPN and mobile users, and ranges that moved recently, can be misjudged. If a country's IPv6 list cannot be fetched, the page says so.

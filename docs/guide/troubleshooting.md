@@ -48,7 +48,7 @@ Browsers offer passkeys only on a page opened by a domain name over HTTPS with a
 The chosen section only applies when the address has no `?tab=`. A link from a notification or the command palette names its own section. If the server has no such section (Shell on a game server) or you lack the permission, it opens on Overview. See [Language and themes](appearance.md#the-section-a-server-opens-on).
 
 ### The panel is in the wrong language or theme
-Language, theme and default section are saved per account. **Settings → Language and appearance** changes them; leave a choice on **Panel default** to follow the owner's.
+Language, theme and default section are saved per account. **Settings → Appearance** changes them; leave a choice on **Panel default** to follow the owner's.
 
 ### The console says "Disconnected, retrying…" or "Closed: sign in again or ask for access"
 The console is a WebSocket. A proxy that does not forward WebSockets, or that times out long connections, breaks it ([Reverse proxy](reverse-proxy.md)).
@@ -159,7 +159,7 @@ runuser -u enderite --preserve-environment -- node dist/cli.js reset-admin'
 ```
 
 ### I locked myself out with the access policy
-Settings → "Who can reach the panel" refuses to save a policy that would block the address you are using, but your address can still change later (a new network, a VPN, a phone). The machine that runs the panel is always allowed, so from there (or an SSH tunnel to it) you can switch the restriction off:
+Settings → Security → "Who can reach the panel" refuses to save a policy that would block the address you are using, but your address can still change later (a new network, a VPN, a phone). The machine that runs the panel is always allowed, so from there (or an SSH tunnel to it) you can switch the restriction off:
 
 ```bash
 sudo bash -c 'set -a; . /etc/enderite/api.env; set +a; cd /opt/enderite/apps/api

@@ -5,6 +5,7 @@ import type { Paginated, Permission, ServerDto } from '@enderite/shared';
 import { api } from '@/lib/api';
 import { timeAgo } from '@/lib/utils';
 import { useAuth } from '@/components/auth-provider';
+import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { PermissionList, ServerChoice } from '@/components/permission-picker';
 import { Button } from '@/components/ui/button';
@@ -23,7 +24,7 @@ export function TokensCard() {
   const { me } = useAuth();
   const [rows, setRows] = useState<TokenRow[]>([]);
   const [servers, setServers] = useState<ServerDto[]>([]);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useUrlOpen('token');
   const [f, setF] = useState(EMPTY);
   const [err, setErr] = useState(''), [fresh, setFresh] = useState(''), [busy, setBusy] = useState(false);
   const load = useCallback(() => api<TokenRow[]>('GET', '/auth/tokens').then(setRows).catch((e) => setErr((e as Error).message)), []);
@@ -62,7 +63,7 @@ export function TokensCard() {
     <Card data-testid="tokens-card">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className="font-medium">{t('settings-page.apiTokens')}</h2>
-        <Button size="sm" variant="secondary" aria-expanded={open} onClick={() => { setOpen(!open); setErr(''); }}><Plus size={14} aria-hidden />{t('tokens-card.new')}</Button>
+        <Button size="sm" variant="secondary" aria-expanded={!!open} onClick={() => { setOpen(!open); setErr(''); }}><Plus size={14} aria-hidden />{t('tokens-card.new')}</Button>
       </div>
       <p className="mb-4 mt-0.5 text-sm text-muted">{t('tokens-card.desc')}</p>
       {fresh && <div className="mb-4 rounded-md border border-accent/40 bg-accent/5 p-3" role="status"><p className="mb-1 text-sm">{t('settings-page.copyYourTokenNow')}</p><code className="break-all font-mono text-xs">{fresh}</code><div><Button size="sm" variant="ghost" className="mt-2" onClick={() => setFresh('')}>{t('common.done')}</Button></div></div>}

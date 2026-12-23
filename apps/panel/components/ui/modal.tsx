@@ -1,12 +1,14 @@
 'use client';
 import { useEffect, useId, useRef } from 'react';
 import { Button } from '@/components/ui/button';
+import { useBackLayer } from '@/lib/back-layer';
 import { useT } from '@/components/appearance-provider';
 
-/** A small accessible dialog: Esc closes, Tab stays inside, focus returns to where it was. */
+/** A small accessible dialog: Esc and the browser's back button close it, Tab stays inside, focus returns to where it was. */
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  useBackLayer(onClose);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     const first = ref.current?.querySelector<HTMLElement>('[data-autofocus], input, textarea, select');

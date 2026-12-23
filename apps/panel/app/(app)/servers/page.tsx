@@ -15,6 +15,7 @@ import { useAuth } from '@/components/auth-provider';
 import { GroupSection, ServerGrid } from '@/components/server/server-grid';
 import { BulkSendDialog } from '@/components/server/bulk-send-dialog';
 import { useDialogs } from '@/components/ui/dialogs';
+import { useUrlParams, useUrlState } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 export default function ServersPage() {
@@ -22,17 +23,28 @@ export default function ServersPage() {
   const { t, tn } = useT();
   const askText = askPrompt;
   const [items, setItems] = useState<ServerDto[] | null>(null);
+  // the filters live in the address, so coming back from a server shows the same list
+  const url = useUrlParams();
+  const [urlQ, setUrlQ] = useUrlState<string>('q', '');
   const [q, setQ] = useState('');
-  const [state, setState] = useState('');
+  useEffect(() => { setQ(urlQ); }, [urlQ]);
+  // written once typing pauses, and never as a step of its own: browsers limit how often a page may change its address
+  useEffect(() => {
+    if (q === urlQ) return;
+    const timer = setTimeout(() => setUrlQ(q, 'replace'), 400);
+    return () => clearTimeout(timer);
+  }, [q, urlQ, setUrlQ]);
+  const [state, setState] = useUrlState<string>('state', '');
   const [error, setError] = useState('');
-  const [sort, setSort] = useState<ServerSortKey>('manual');
-  const [tag, setTag] = useState('');
+  const [sort, setSort] = useUrlState<ServerSortKey>('sort', 'manual', Object.keys(SORT_LABEL) as ServerSortKey[]);
+  const [tag, setTag] = useUrlState<string>('tag', '');
   const [known, setKnown] = useState<Array<{ tag: string; count: number }>>([]);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState('');
   const [report, setReport] = useState('');
-  const [groupBy, setGroupBy] = useState<ServerGroupBy>('none');
-  const [favOnly, setFavOnly] = useState(false);
+  const [groupBy, setGroupBy] = useUrlState<ServerGroupBy>('group', 'none', SERVER_GROUPS);
+  const [pinned, setPinned] = useUrlState<string>('pinned', '');
+  const favOnly = pinned === '1';
   const [prefs, setPrefs] = useState<ServerPreferences>({ favorites: [], views: [], quickCommands: [] });
   const [players, setPlayers] = useState<Record<string, { online: number; max: number }>>({});
   const [trends, setTrends] = useState<Record<string, ServerTrend>>({});
@@ -41,9 +53,11 @@ export default function ServersPage() {
   const { can } = useAuth();
   const canSelect = can('servers.power') || can('servers.console') || can('servers.files');
 
+  const request = useRef(0); // a slow answer for an earlier filter must not replace a newer one
   const load = useCallback(() => {
     const qs = new URLSearchParams({ pageSize: '100', ...(q ? { q } : {}), ...(state ? { state } : {}), ...(tag ? { tag } : {}) });
-    return api<Paginated<ServerDto>>('GET', `/servers?${qs}`).then((r) => { if (!saving.current) { setItems(r.items); setError(''); if (!q && !state && !tag) setKnown(tagCounts(r.items)); } }).catch((e) => setError((e as Error).message));
+    const mine = ++request.current;
+    return api<Paginated<ServerDto>>('GET', `/servers?${qs}`).then((r) => { if (!saving.current && mine === request.current) { setItems(r.items); setError(''); if (!q && !state && !tag) setKnown(tagCounts(r.items)); } }).catch((e) => setError((e as Error).message));
   }, [q, state, tag]);
 
   useEffect(() => { void load(); }, [load]);
@@ -66,7 +80,8 @@ export default function ServersPage() {
   const active = matchingView(prefs.views, current);
   function open(v: ServerView | undefined) {
     const c = { ...DEFAULT_VIEW, ...(v?.config ?? {}) };
-    setQ(c.q); setState(c.state); setTag(c.tag); setSort(c.sort as ServerSortKey); setGroupBy(c.groupBy); setFavOnly(c.favoritesOnly);
+    setQ(c.q);
+    url.only({ q: c.q, state: c.state, tag: c.tag, sort: c.sort === 'manual' ? null : c.sort, group: c.groupBy === 'none' ? null : c.groupBy, pinned: c.favoritesOnly ? '1' : null });
   }
   async function saveViews(views: ServerView[]) {
     try { const r = await api<{ views: ServerView[] }>('PUT', '/servers/views', { views }); setPrefs((p) => ({ ...p, views: r.views })); setError(''); return r.views; }
@@ -146,7 +161,7 @@ export default function ServersPage() {
         <select aria-label={t('servers.groupLabel')} className="h-9 rounded-md border border-border bg-bg px-3 text-sm" value={groupBy} onChange={(e) => setGroupBy(e.target.value as ServerGroupBy)}>
           {SERVER_GROUPS.map((g) => <option key={g} value={g}>{t(`servers.group.${g}` as 'servers.group.none')}</option>)}
         </select>
-        <label className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-3"><input type="checkbox" checked={favOnly} onChange={(e) => setFavOnly(e.target.checked)} className="h-4 w-4" />{t('servers.pinnedOnly')}</label>
+        <label className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-3"><input type="checkbox" checked={favOnly} onChange={(e) => setPinned(e.target.checked ? '1' : '')} className="h-4 w-4" />{t('servers.pinnedOnly')}</label>
         <select aria-label={t('servers.savedViews')} className="h-9 rounded-md border border-border bg-bg px-3 text-sm" value={active?.id ?? ''} onChange={(e) => open(prefs.views.find((v) => v.id === e.target.value))}>
           <option value="">{prefs.views.length ? t('servers.viewsPlaceholder') : t('servers.noViews')}</option>
           {prefs.views.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}

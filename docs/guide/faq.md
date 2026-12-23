@@ -30,7 +30,7 @@ It has no analytics or telemetry. spark profiles are uploaded by the spark plugi
 
 **How do I change the domain, HTTPS setup or a port after installing?** Run `install.sh` again with the new option; it keeps your data and your other choices. See [Changing things later](changing-things.md).
 
-**Can I make servers open on the Console instead of the Overview?** Yes: **Settings → Section a server opens on**. It is saved per account ([how](appearance.md#the-section-a-server-opens-on)).
+**Can I make servers open on the Console instead of the Overview?** Yes: **Settings → Appearance → Section a server opens on**. It is saved per account ([how](appearance.md#the-section-a-server-opens-on)).
 
 **Can I install it in Docker?** Not as a supported setup. The daemon needs the host's Docker socket and files, and the installer manages systemd services.
 

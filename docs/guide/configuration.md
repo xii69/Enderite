@@ -116,7 +116,7 @@ The API has a small command line for recovery and scripting, run as the `enderit
 | `node dist/cli.js migrate` | Apply database migrations (also runs on every API start). |
 | `ENDERITE_ADMIN_USER=… ENDERITE_ADMIN_PASSWORD=… node dist/cli.js create-admin` | Create the first administrator (refuses once one exists). |
 | `ENDERITE_ADMIN_USER=… ENDERITE_ADMIN_PASSWORD=… node dist/cli.js reset-admin` | Set a new password for an existing administrator, turn their 2FA off and sign them out everywhere. See [Troubleshooting](troubleshooting.md#i-lost-my-2fa-device). |
-| `node dist/cli.js reset-ip-policy` | Open the panel to every address again after a mistake in Settings → Who can reach the panel (the saved lists are kept). Run it on the panel machine. See [Troubleshooting](troubleshooting.md#i-locked-myself-out-with-the-access-policy). |
+| `node dist/cli.js reset-ip-policy` | Open the panel to every address again after a mistake in Settings → Security → Who can reach the panel (the saved lists are kept). Run it on the panel machine. See [Troubleshooting](troubleshooting.md#i-locked-myself-out-with-the-access-policy). |
 | `node dist/cli.js register-node …` | Register a node (the installer uses this for `local`). |
 | `node dist/cli.js list-nodes` | List nodes as JSON. |
 

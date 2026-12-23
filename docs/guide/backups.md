@@ -5,7 +5,7 @@ This page is about Minecraft servers. For Enderite's own settings and database, 
 
 ## Backups
 **Backups** tab → *Create backup*, or schedule one (**Schedules** tab → *New scheduled task* → action *Backup*, for example `0 4 * * *`).
-- Archives are `tar.gz` files with a recorded checksum, stored on the node or in an **S3-compatible bucket** (Settings → backup destinations; the keys are encrypted and never shown again).
+- Archives are `tar.gz` files with a recorded checksum, stored on the node or in an **S3-compatible bucket** (Settings → Backups; the keys are encrypted and never shown again).
 - A running server is flushed (`save-all`) first, so worlds are consistent. For a perfectly consistent copy, stop the server.
 - You can exclude folders (patterns) and **lock** a backup so retention never deletes it.
 - **Retention:** keep the newest N and/or backups younger than a number of days. The newest successful backup is never removed by retention.

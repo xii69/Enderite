@@ -5,6 +5,7 @@ import { api } from '@/lib/api';
 import { deviceLabel } from '@/lib/device';
 import { passkeyAdd, passkeyError, passkeysPossible } from '@/lib/passkeys';
 import { timeAgo } from '@/lib/utils';
+import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -18,7 +19,7 @@ export function PasskeysCard() {
   const { t } = useT();
   const { confirm: ask } = useDialogs();
   const [list, setList] = useState<List | null>(null);
-  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const [open, setOpen] = useUrlOpen('passkey'), [busy, setBusy] = useState(false), [err, setErr] = useState('');
   const [name, setName] = useState(''), [pw, setPw] = useState('');
   const load = useCallback(() => api<List>('GET', '/auth/passkeys').then(setList).catch((e) => setErr((e as Error).message)), []);
   useEffect(() => { void load(); }, [load]);
@@ -44,7 +45,7 @@ export function PasskeysCard() {
       {list && list.passkeys.length === 0 && !obstacle && !open && <p className="mb-3 text-sm text-muted">{t('passkeys.none')}</p>}
       {obstacle && <p className="rounded-md border border-border bg-surface-2 px-3 py-2 text-xs text-muted">{obstacle}</p>}
       {list && !obstacle && !open && <Button variant="secondary" onClick={() => { setErr(''); setName(deviceLabel(navigator.userAgent).slice(0, 60)); setOpen(true); }}><Plus size={15} aria-hidden />{t('passkeys.add')}</Button>}
-      {open && (
+      {open && !obstacle && (
         <form onSubmit={add} className="grid max-w-md gap-3" aria-label={t('passkeys.add')}>
           <div><Label htmlFor="pk-name">{t('passkeys.name')}</Label><Input id="pk-name" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} /></div>
           <div><Label htmlFor="pk-pw">{t('settings-page.currentPassword')}</Label><Input id="pk-pw" type="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} /></div>

@@ -10,6 +10,7 @@ import { timeAgo } from '@/lib/utils';
 import { eventDescription } from '@/lib/notifications';
 import { FIELDS, KIND_LABEL, emptyConfig, parseAllowText } from '@/lib/alerts';
 import { useDialogs } from '@/components/ui/dialogs';
+import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 function ChannelForm({ initial, onDone, onCancel }: { initial?: AlertChannelDto; onDone: () => void; onCancel: () => void }) {
@@ -85,7 +86,8 @@ export default function AlertsPage() {
   const { t, tn } = useT();
   const { confirm: ask } = useDialogs();
   const [rows, setRows] = useState<AlertChannelDto[] | null>(null);
-  const [edit, setEdit] = useState<AlertChannelDto | 'new' | null>(null);
+  const [editId, setEdit] = useUrlOpen('edit');
+  const edit = editId === 'new' ? 'new' as const : rows?.find((r) => r.id === editId) ?? null;
   const [msg, setMsg] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [error, setError] = useState('');
   const load = useCallback(() => api<AlertChannelDto[]>('GET', '/alerts/channels').then((r) => { setRows(r); setError(''); }).catch((e) => setError((e as Error).message)), []);
@@ -100,11 +102,11 @@ export default function AlertsPage() {
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div><h1 className="text-xl font-semibold">{t('alerts-page.alerts')}</h1><p className="text-sm text-muted">{t('alerts-page.getToldAboutCrashes')}</p></div>
-        <Button onClick={() => setEdit('new')}><Plus size={15} aria-hidden />{t('alerts-page.newChannel')}</Button>
+        <Button onClick={() => { if (editId !== 'new') setEdit('new'); }}><Plus size={15} aria-hidden />{t('alerts-page.newChannel')}</Button>
       </header>
       <ErrorText>{error}</ErrorText>
       <NetworkPolicy />
-      {edit && <ChannelForm key={edit === 'new' ? 'new' : edit.id} initial={edit === 'new' ? undefined : edit} onCancel={() => setEdit(null)} onDone={() => { setEdit(null); void load(); }} />}
+      {edit && <ChannelForm key={edit === 'new' ? 'new' : edit.id} initial={edit === 'new' ? undefined : edit} onCancel={() => setEdit('')} onDone={() => { setEdit(''); void load(); }} />}
       {rows === null ? <p className="text-sm text-muted">{t('common.loading')}</p> : rows.length === 0 ? <Card className="text-center text-sm text-muted">{t('alerts-page.noChannelsYetAdd')}</Card> : (
         <div className="grid items-start gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {rows.map((c) => (
@@ -117,7 +119,7 @@ export default function AlertsPage() {
               {msg[c.id] && <p role="status" className={`text-xs ${msg[c.id]!.ok ? 'text-ok' : 'text-danger'}`}>{msg[c.id]!.text}</p>}
               <div className="flex flex-wrap gap-2 pt-1">
                 <Button size="sm" variant="secondary" onClick={() => void test(c)}>{t('alerts-page.sendTest')}</Button>
-                <Button size="sm" variant="secondary" onClick={() => setEdit(c)}>{t('common.edit')}</Button>
+                <Button size="sm" variant="secondary" onClick={() => setEdit(c.id)}>{t('common.edit')}</Button>
                 <Button size="sm" variant="secondary" onClick={() => void api('PATCH', `/alerts/channels/${c.id}`, { enabled: !c.enabled }).then(load).catch((e) => setError((e as Error).message))}>{c.enabled ? t('alerts-page.pause') : t('alerts-page.resume')}</Button>
                 <Button size="sm" variant="danger" onClick={() => void ask({ title: t('alerts-page.deleteChannel'), body: `"${c.name}"`, confirm: t('common.delete'), danger: true }).then((yes) => { if (yes) void api('DELETE', `/alerts/channels/${c.id}`).then(load).catch((e) => setError((e as Error).message)); })}>{t('common.delete')}</Button>
               </div>

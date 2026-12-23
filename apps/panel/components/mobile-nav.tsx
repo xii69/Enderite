@@ -1,11 +1,13 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { LogOut, MoreHorizontal } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
 import { badge } from '@/lib/notifications';
 import { useUnread } from '@/lib/use-unread';
 import { cn } from '@/lib/utils';
+import { windowsSettled } from '@/lib/back-layer';
 import { CategoryGlyph } from '@/components/icons';
 import { categoryOf, navKey, type NavItem } from '@/components/shell';
 import { useT } from '@/components/appearance-provider';
@@ -17,6 +19,7 @@ export const PRIMARY = ['/', '/servers', '/notifications'];
 export function MobileNav({ items, isActive, onSignOut, username }: { items: NavItem[]; isActive: (href: string) => boolean; onSignOut: () => void; username?: string }) {
   const { t } = useT();
   const [more, setMore] = useState(false);
+  const router = useRouter();
   const unread = useUnread();
   const main = PRIMARY.map((h) => items.find((i) => i.href === h)).filter((i): i is NavItem => !!i);
   const rest = items.filter((i) => !PRIMARY.includes(i.href));
@@ -39,12 +42,12 @@ export function MobileNav({ items, isActive, onSignOut, username }: { items: Nav
         <Modal title={t('shell.more')} onClose={() => setMore(false)}>
           <ul className="grid grid-cols-3 gap-2" aria-label={t('shell.morePages')}>
             {rest.map(({ href }) => (
-              <li key={href}><Link href={href} onClick={() => setMore(false)} aria-current={isActive(href) ? 'page' : undefined}
+              <li key={href}><Link href={href} onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); setMore(false); void windowsSettled().then(() => router.push(href)); }} aria-current={isActive(href) ? 'page' : undefined}
                 className={cn('flex h-full min-h-[4.5rem] flex-col items-center justify-center gap-1.5 rounded-lg border border-border px-2 py-3 text-center text-xs', isActive(href) ? 'border-accent text-accent' : 'text-fg hover:bg-surface-2')}>
                 <CategoryGlyph category={categoryOf(href)} size={20} /><span className="break-words">{t(navKey(href))}</span></Link></li>
             ))}
           </ul>
-          <button type="button" onClick={() => { setMore(false); onSignOut(); }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2.5 text-sm text-muted hover:bg-surface-2 hover:text-fg">
+          <button type="button" onClick={() => { setMore(false); void windowsSettled().then(onSignOut); }} className="flex w-full items-center justify-center gap-2 rounded-lg border border-border px-3 py-2.5 text-sm text-muted hover:bg-surface-2 hover:text-fg">
             <LogOut size={15} aria-hidden />{username ? t('shell.signOutAs', { user: username }) : t('shell.signOut')}
           </button>
         </Modal>

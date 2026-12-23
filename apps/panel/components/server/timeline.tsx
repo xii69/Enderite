@@ -6,6 +6,7 @@ import { api } from '@/lib/api';
 import { actorLabel, byDay, formatSeconds, runEnd } from '@/lib/timeline';
 import { Card, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { useUrlState } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 const ICON: Record<string, React.ReactNode> = {
@@ -18,10 +19,15 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-di
 /** What happened to this server and who did it: starts, stops, crashes and updates, with how long each run lasted. */
 export function Timeline({ id }: { id: string }) {
   const { t: tx, tn } = useT();
-  const [days, setDays] = useState('30');
+  const [days, setDays] = useUrlState<string>('days', '30', ['1', '7', '30', '90']);
   const [t, setT] = useState<TimelineDto | null>(null);
   const [error, setError] = useState('');
-  useEffect(() => { setT(null); api<TimelineDto>('GET', `/servers/${id}/timeline?days=${days}`).then(setT).catch((e) => setError((e as Error).message)); }, [id, days]);
+  useEffect(() => {
+    let live = true;
+    setT(null); setError('');
+    api<TimelineDto>('GET', `/servers/${id}/timeline?days=${days}`).then((r) => { if (live) setT(r); }).catch((e) => { if (live) setError((e as Error).message); });
+    return () => { live = false; };
+  }, [id, days]);
   const e = (x: TimelineEventDto) => (
     <li key={x.id} className="flex items-start gap-3 px-5 py-2 text-sm" data-kind={x.kind}>
       <span className={cn('mt-0.5 shrink-0', x.kind === 'crash' || x.kind === 'gave-up' || !x.success ? 'text-danger' : 'text-muted')}>{ICON[x.kind] ?? <Wrench size={14} aria-hidden />}</span>

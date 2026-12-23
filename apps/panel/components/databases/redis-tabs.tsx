@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { DbInstanceDto } from '@enderite/shared';
 import { api, upload } from '@/lib/api';
@@ -13,6 +13,7 @@ import { msg, SELECT } from './common';
 import { useDialogs } from '@/components/ui/dialogs';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
+import { useUrlParams } from '@/lib/url-state';
 
 const B = (id: string) => `/redis/${id}`;
 const qs = encodeURIComponent;
@@ -74,23 +75,25 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
   const { can } = useAuth();
   const canQuery = can('redis.query');
   const running = inst.state === 'RUNNING';
-  const [db, setDb] = useState(0);
+  // the database, the key and the place in a long key live in the address, so going back steps through them
+  const url = useUrlParams();
+  const rawDb = url.get('db') ?? '', db = /^([0-9]|1[0-5])$/.test(rawDb) ? Number(rawDb) : 0;
+  const sel = url.get('key') ?? '', creating = url.get('new') === '1' && canQuery;
+  const offsets = (url.get('at') ?? '').split('.').filter((x) => /^\d+$/.test(x)); // one per page after the first
+  const pageStack = ['0', ...offsets], at = pageStack[pageStack.length - 1]!;
   const [match, setMatch] = useState('');
   const [type, setType] = useState('');
   const [keys, setKeys] = useState<KeyRow[]>([]);
   const [cursor, setCursor] = useState('0');
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
-  const [sel, setSel] = useState('');
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [pageStack, setPageStack] = useState<string[]>(['0']);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState({ field: '', value: '', score: '', index: '' });
   const [editVal, setEditVal] = useState<string | null>(null);
   const [ttlIn, setTtlIn] = useState('');
   const [renameIn, setRenameIn] = useState('');
-  const [creating, setCreating] = useState(false);
   const [nk, setNk] = useState({ key: '', type: 'string', field: '', value: '', score: '', ttl: '' });
 
   const scan = useCallback(async (from: string, append: boolean) => {
@@ -103,31 +106,41 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
   }, [inst.id, db, match, type]);
   useEffect(() => { if (running) void scan('0', false); }, [running, scan]);
 
-  const open = useCallback(async (key: string, offset = '0') => {
-    setSel(key); setEditVal(null);
-    try { const p = new URLSearchParams({ db: String(db), key, offset, count: '100' }); setDetail(await api<Detail>('GET', `${B(inst.id)}/key?${p}`)); setError(''); setTtlIn(''); setRenameIn(key); } catch (e) { setError(msg(e)); setDetail(null); }
+  const request = useRef(0);
+  const read = useCallback(async (key: string, offset: string) => {
+    const mine = ++request.current;
+    setEditVal(null);
+    try {
+      const d = await api<Detail>('GET', `${B(inst.id)}/key?${new URLSearchParams({ db: String(db), key, offset, count: '100' })}`);
+      if (mine !== request.current) return;
+      setDetail(d); setError(''); setTtlIn(''); setRenameIn(key);
+    } catch (e) { if (mine === request.current) { setError(msg(e)); setDetail(null); } }
   }, [inst.id, db]);
-  useEffect(() => { setSel(''); setDetail(null); setPageStack(['0']); }, [db]);
+  useEffect(() => {
+    if (running && sel) { void read(sel, at); return; }
+    request.current++; setDetail(null);
+  }, [running, sel, at, read]);
+  const show = (key: string, mode: 'push' | 'replace' = 'push') => url.set({ key, new: null, at: null }, mode);
 
-  const act = async (f: () => Promise<unknown>, reopen = true) => { setBusy(true); setError(''); try { await f(); if (reopen && sel) await open(sel, pageStack[pageStack.length - 1]); await scan('0', false); } catch (e) { setError(msg(e)); } finally { setBusy(false); } };
+  const act = async (f: () => Promise<unknown>, reopen = true) => { setBusy(true); setError(''); try { await f(); if (reopen && sel) await read(sel, at); await scan('0', false); } catch (e) { setError(msg(e)); } finally { setBusy(false); } };
   const write = (body: Record<string, unknown>) => api('POST', `${B(inst.id)}/keys`, { db, key: sel, ...body });
 
   if (!running) return <Card><p className="text-sm text-muted">{tx('redis-tabs.startInstanceBrowseKeys')}</p></Card>;
-  const goNext = () => { if (detail?.next === null || detail?.next === undefined) return; const n = String(detail.next); setPageStack([...pageStack, n]); void open(sel, n); };
-  const goPrev = () => { const s = pageStack.slice(0, -1); setPageStack(s); void open(sel, s[s.length - 1] ?? '0'); };
+  const goNext = () => { if (detail?.next === null || detail?.next === undefined) return; url.set({ at: [...offsets, String(detail.next)].join('.') }); };
+  const goPrev = () => url.set({ at: offsets.slice(0, -1).join('.') });
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
       <Card className="p-4">
         <div className="flex gap-2">
-          <select aria-label={tx('redis-tabs.database')} className={cn(SELECT, 'w-24')} value={db} onChange={(e) => setDb(Number(e.target.value))}>{Array.from({ length: 16 }, (_, i) => <option key={i} value={i}>db{i}</option>)}</select>
+          <select aria-label={tx('redis-tabs.database')} className={cn(SELECT, 'w-24')} value={db} onChange={(e) => url.only({ tab: 'keys', db: e.target.value === '0' ? null : e.target.value })}>{Array.from({ length: 16 }, (_, i) => <option key={i} value={i}>db{i}</option>)}</select>
           <select aria-label={tx('redis-tabs.typeFilter')} className={cn(SELECT, 'flex-1')} value={type} onChange={(e) => setType(e.target.value)}><option value="">{tx('redis-tabs.allTypes')}</option>{Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         </div>
         <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void scan('0', false); }}><Input aria-label={tx('redis-tabs.keyPattern')} placeholder={tx('redis-tabs.patternEGUser')} value={match} onChange={(e) => setMatch(e.target.value)} /><Button type="submit" variant="secondary" size="sm">{tx('redis-tabs.search')}</Button></form>
-        <div className="mt-2 flex items-center justify-between text-xs text-muted"><span>{total === null ? '' : tn('redis-tabs.keysInDb', total, { count: total.toLocaleString(locale), db })}</span>{canQuery && <Button size="sm" variant="ghost" onClick={() => { setCreating(true); setSel(''); setDetail(null); }}><Plus size={14} />{tx('redis-tabs.newKey')}</Button>}</div>
+        <div className="mt-2 flex items-center justify-between text-xs text-muted"><span>{total === null ? '' : tn('redis-tabs.keysInDb', total, { count: total.toLocaleString(locale), db })}</span>{canQuery && <Button size="sm" variant="ghost" onClick={() => { if (!creating) url.open({ new: '1', key: null, at: null }); }}><Plus size={14} />{tx('redis-tabs.newKey')}</Button>}</div>
         <ul className="mt-2 max-h-[60vh] divide-y divide-border overflow-auto">
           {keys.map((k) => (
-            <li key={k.key}><button onClick={() => { setCreating(false); setPageStack(['0']); void open(k.key); }} className={cn('flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm', sel === k.key ? 'bg-surface-2' : 'hover:bg-surface-2/60')}>
+            <li key={k.key}><button onClick={() => { if (sel !== k.key) show(k.key); }} className={cn('flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm', sel === k.key ? 'bg-surface-2' : 'hover:bg-surface-2/60')}>
               <span className="w-12 shrink-0 text-xs text-muted">{TYPE_LABEL[k.type] ?? k.type}</span><span className={cn('min-w-0 flex-1 truncate', isBinaryKey(k.key) && 'font-mono text-xs')} title={k.key}>{k.key}</span>{k.ttl !== null && <span className="shrink-0 text-xs text-muted">{ttlText(k.ttl)}</span>}</button></li>
           ))}
           {keys.length === 0 && !loading && <li className="px-2 py-3 text-sm text-muted">{match ? tx('redis-tabs.noKeysMatch') : tx('redis-tabs.noKeys')}</li>}
@@ -136,27 +149,27 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
       </Card>
 
       <div className="min-w-0 space-y-3">
-        {creating && canQuery && (
+        {creating && (
           <Card>
             <CardTitle>{tx('redis-tabs.newKeyDb', { db })}</CardTitle>
-            <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('POST', `${B(inst.id)}/keys`, { db, key: nk.key, type: nk.type, field: nk.type === 'hash' ? nk.field : undefined, value: nk.value, score: nk.type === 'zset' ? Number(nk.score) : undefined, ttl: nk.ttl ? Number(nk.ttl) : undefined }); setCreating(false); await open(nk.key); setNk({ key: '', type: 'string', field: '', value: '', score: '', ttl: '' }); }, false); }}>
+            <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('POST', `${B(inst.id)}/keys`, { db, key: nk.key, type: nk.type, field: nk.type === 'hash' ? nk.field : undefined, value: nk.value, score: nk.type === 'zset' ? Number(nk.score) : undefined, ttl: nk.ttl ? Number(nk.ttl) : undefined }); show(nk.key, 'replace'); setNk({ key: '', type: 'string', field: '', value: '', score: '', ttl: '' }); }, false); }}>
               <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.key')}</span><Input value={nk.key} onChange={(e) => setNk({ ...nk, key: e.target.value })} required /></label>
               <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.type')}</span><select aria-label={tx('redis-tabs.keyType')} className={SELECT} value={nk.type} onChange={(e) => setNk({ ...nk, type: e.target.value })}>{['string', 'hash', 'list', 'set', 'zset'].map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}</select></label>
               {nk.type === 'hash' && <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.field')}</span><Input value={nk.field} onChange={(e) => setNk({ ...nk, field: e.target.value })} required /></label>}
               {nk.type === 'zset' && <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.score')}</span><Input type="number" step="any" value={nk.score} onChange={(e) => setNk({ ...nk, score: e.target.value })} required /></label>}
               <label className="block sm:col-span-2"><span className="mb-1.5 block text-xs font-medium text-muted">{nk.type === 'set' || nk.type === 'zset' ? tx('redis-tabs.member') : tx('redis-tabs.value')}</span><textarea className="min-h-20 w-full rounded-md border border-border bg-bg px-3 py-2 text-sm" value={nk.value} onChange={(e) => setNk({ ...nk, value: e.target.value })} required={nk.type !== 'hash'} /></label>
               <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.expiresSecondsOptional')}</span><Input type="number" min={1} value={nk.ttl} onChange={(e) => setNk({ ...nk, ttl: e.target.value })} /></label>
-              <div className="flex items-end gap-2 sm:col-span-2"><Button type="submit" disabled={busy}>{tx('common.create')}</Button><Button type="button" variant="ghost" onClick={() => setCreating(false)}>{tx('common.cancel')}</Button></div>
+              <div className="flex items-end gap-2 sm:col-span-2"><Button type="submit" disabled={busy}>{tx('common.create')}</Button><Button type="button" variant="ghost" onClick={() => url.close('new')}>{tx('common.cancel')}</Button></div>
             </form>
           </Card>
         )}
         {!creating && !detail && <Card><p className="text-sm text-muted">{tx('redis-tabs.chooseKeySeeChange')}</p></Card>}
-        {detail && (
+        {!creating && detail && (
           <Card>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="min-w-0 flex-1 break-all text-base font-medium">{detail.key}</h3>
               <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs">{TYPE_LABEL[detail.type] ?? detail.type}</span>
-              {canQuery && <Button size="sm" variant="danger" disabled={busy} onClick={() => void ask({ title: tx('redis-tabs.deleteKey'), body: detail.key, confirm: tx('common.delete'), danger: true }).then((yes) => { if (yes) void act(async () => { await api('POST', `${B(inst.id)}/keys/delete`, { db, keys: [detail.key] }); setDetail(null); setSel(''); }, false); })}><Trash2 size={14} />{tx('common.delete')}</Button>}
+              {canQuery && <Button size="sm" variant="danger" disabled={busy} onClick={() => void ask({ title: tx('redis-tabs.deleteKey'), body: detail.key, confirm: tx('common.delete'), danger: true }).then((yes) => { if (yes) void act(async () => { await api('POST', `${B(inst.id)}/keys/delete`, { db, keys: [detail.key] }); url.set({ key: null, at: null }, 'replace'); }, false); })}><Trash2 size={14} />{tx('common.delete')}</Button>}
             </div>
             <p className="mt-1 text-xs text-muted">{tn(detail.type === 'string' ? 'redis-tabs.bytes' : 'redis-tabs.elements', detail.length, { count: detail.length.toLocaleString(locale) })} · {tx('redis-tabs.expires', { ttl: ttlText(detail.ttl) })}{detail.size !== null ? ` ${tx('redis-tabs.memory', { formatBytes: formatBytes(detail.size) })}` : ''}{detail.encoding ? ` · ${detail.encoding}` : ''}</p>
 
@@ -167,7 +180,7 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
                   <Button size="sm" variant="secondary" type="submit" disabled={busy || !ttlIn}>{tx('redis-tabs.set')}</Button>
                   {detail.ttl !== null && <Button size="sm" variant="ghost" type="button" disabled={busy} onClick={() => void act(() => api('POST', `${B(inst.id)}/keys/ttl`, { db, key: sel, seconds: null }))}>{tx('redis-tabs.neverExpire')}</Button>}
                 </form>
-                <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('POST', `${B(inst.id)}/keys/rename`, { db, key: sel, to: renameIn }); await open(renameIn); }, false); }}>
+                <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void act(async () => { await api('POST', `${B(inst.id)}/keys/rename`, { db, key: sel, to: renameIn }); show(renameIn, 'replace'); }, false); }}>
                   <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.rename')}</span><Input className="w-56" value={renameIn} onChange={(e) => setRenameIn(e.target.value)} /></label>
                   <Button size="sm" variant="secondary" type="submit" disabled={busy || !renameIn || renameIn === sel}>{tx('redis-tabs.rename2')}</Button>
                 </form>

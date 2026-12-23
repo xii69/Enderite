@@ -27,7 +27,7 @@ export function CloneDialog({ server, onClose }: { server: ServerDto; onClose: (
     e.preventDefault(); setBusy(true); setError('');
     try {
       const r = await api<{ id: string }>('POST', `/servers/${server.id}/clone`, { name: name.trim(), port: { scope }, ...(needsEula ? { eulaAccepted: eula } : {}) });
-      router.push(`/servers/${r.id}`);
+      router.replace(`/servers/${r.id}`); // takes the place of this dialog's history entry
     } catch (err) { setError((err as Error).message); setBusy(false); }
   }
   return (

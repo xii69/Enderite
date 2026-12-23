@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/components/auth-provider';
 import { apiBase, KIND_LABEL, type DbKindName } from '@/lib/databases';
 import { cn } from '@/lib/utils';
+import { useUrlOpen, useUrlParams } from '@/lib/url-state';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { ErrorText, Input, Label } from '@/components/ui/input';
@@ -29,7 +30,7 @@ export function DatabaseListPage({ kind }: { kind: DbKindName }) {
   const [data, setData] = useState<{ instances: DbInstanceDto[]; defaults: { image: string; memoryMb: number; maxConnections?: number | null } } | null>(null);
   const [nodes, setNodes] = useState<NodeDto[]>([]);
   const [error, setError] = useState('');
-  const [show, setShow] = useState(false);
+  const [show, setShow] = useUrlOpen('add');
   const [busy, setBusy] = useState(false);
   const [f, setF] = useState({ hosting: 'MANAGED', name: '', memoryMb: 0, maxConnections: '', maxMemoryPolicy: 'noeviction', appendOnly: true, host: '', port: kind === 'MARIADB' ? 3306 : 6379, adminUser: kind === 'MARIADB' ? 'root' : 'default', adminPassword: '' });
   // The list refreshes itself every few seconds. Its own failure is kept apart from the error of something the administrator
@@ -55,7 +56,7 @@ export function DatabaseListPage({ kind }: { kind: DbKindName }) {
         ? { hosting: 'MANAGED', name: f.name, nodeId: local?.id, memoryMb: f.memoryMb || undefined, maxConnections, ...(kind === 'REDIS' ? { maxMemoryPolicy: f.maxMemoryPolicy, appendOnly: f.appendOnly } : {}) }
         : { hosting: 'EXTERNAL', name: f.name, host: f.host, port: f.port, adminUser: f.adminUser, adminPassword: f.adminPassword };
       const r = await api<DbInstanceDto>('POST', apiBase(kind), body);
-      router.push(`${apiBase(kind)}/${r.id}`);
+      router.replace(`${apiBase(kind)}/${r.id}`); // back goes to the list, not to the filled-in form
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   };
 
@@ -66,7 +67,7 @@ export function DatabaseListPage({ kind }: { kind: DbKindName }) {
           <h1 className="text-xl font-semibold">{kind === 'MARIADB' ? tx('db-pages.databases') : 'Redis'}</h1>
           <p className="mt-1 text-sm text-muted">{kind === 'MARIADB' ? tx('db-pages.mariadbServersPluginsLike') : tx('db-pages.redisServersCachesCross')}</p>
         </div>
-        {manage && <Button onClick={() => setShow((s) => !s)}><Plus size={14} />{tx('db-pages.add', { label })}</Button>}
+        {manage && <Button onClick={() => setShow(!show)}><Plus size={14} />{tx('db-pages.add', { label })}</Button>}
       </div>
 
       {show && manage && (
@@ -207,7 +208,8 @@ export function DatabaseDetailPage({ kind, id }: { kind: DbKindName; id: string 
   const { can } = useAuth();
   const { inst, error, reload } = useInstance(kind, id);
   const { tasks, error: taskError, reload: reloadTasks, running, finishedTick } = useTasks(kind, id);
-  const [tab, setTab] = useState<Tab>(kind === 'MARIADB' ? 'databases' : 'info');
+  const url = useUrlParams();
+  const tab = url.get('tab');
   const [users, setUsers] = useState<SqlUserDto[]>([]);
   const [names, setNames] = useState<string[]>([]);
   const manage = can(kind === 'MARIADB' ? 'databases.manage' : 'redis.manage');
@@ -241,7 +243,7 @@ export function DatabaseDetailPage({ kind, id }: { kind: DbKindName; id: string 
       </div>
 
       <div className="flex gap-1 overflow-x-auto border-b border-border" role="tablist">
-        {visible.map(([k, label]) => <button key={k} role="tab" aria-selected={current === k} onClick={() => setTab(k)} className={cn('shrink-0 border-b-2 px-3 py-2 text-sm transition-colors', current === k ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}>{label}</button>)}
+        {visible.map(([k, label]) => <button key={k} role="tab" aria-selected={current === k} onClick={() => { if (k !== current) url.only({ tab: k === visible[0]?.[0] ? null : k }); }} className={cn('shrink-0 border-b-2 px-3 py-2 text-sm transition-colors', current === k ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg')}>{label}</button>)}
       </div>
 
       <TasksCard kind={kind} id={id} tasks={tasks} reload={reloadTasks} error={taskError} />

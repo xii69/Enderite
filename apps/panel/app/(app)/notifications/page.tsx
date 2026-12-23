@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Paginated, ServerDto } from '@enderite/shared';
 import { api } from '@/lib/api';
 import { eventLabel, type Note, type NoteList } from '@/lib/notifications';
@@ -10,6 +10,7 @@ import { ErrorText } from '@/components/ui/input';
 import { NoteRow } from '@/components/notification-row';
 import { useDialogs } from '@/components/ui/dialogs';
 import { SELECT } from '@/components/databases/common';
+import { useUrlState } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 const PAGE = 30;
@@ -20,9 +21,10 @@ export default function NotificationsPage() {
   const [items, setItems] = useState<Note[]>([]);
   const [meta, setMeta] = useState<{ total: number; unread: number; events: string[] }>({ total: 0, unread: 0, events: [] });
   const [servers, setServers] = useState<Record<string, string>>({});
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const [server, setServer] = useState('');
-  const [event, setEvent] = useState('');
+  const [unread, setUnread] = useUrlState<string>('unread', '');
+  const unreadOnly = unread === '1';
+  const [server, setServer] = useUrlState<string>('server', '');
+  const [event, setEvent] = useUrlState<string>('event', '');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -32,7 +34,8 @@ export default function NotificationsPage() {
     if (unreadOnly) q.set('unread', '1'); if (server) q.set('server', server); if (event) q.set('event', event);
     return `/notifications?${q}`;
   }, [unreadOnly, server, event]);
-  const reload = useCallback(() => api<NoteList>('GET', query(0)).then((r) => { setItems(r.items); setMeta({ total: r.total, unread: r.unread, events: r.events }); setError(''); setPicked(new Set()); }, (e: Error) => setError(e.message)).finally(() => setLoading(false)), [query]);
+  const request = useRef(0);
+  const reload = useCallback(() => { const mine = ++request.current; return api<NoteList>('GET', query(0)).then((r) => { if (mine !== request.current) return; setItems(r.items); setMeta({ total: r.total, unread: r.unread, events: r.events }); setError(''); setPicked(new Set()); }, (e: Error) => { if (mine === request.current) setError(e.message); }).finally(() => setLoading(false)); }, [query]);
   useEffect(() => { void reload(); }, [reload]);
   useEffect(() => { const f = () => void reload(); window.addEventListener('enderite:notifications', f); return () => window.removeEventListener('enderite:notifications', f); }, [reload]);
   useEffect(() => { api<Paginated<ServerDto>>('GET', '/servers?pageSize=100').then((r) => setServers(Object.fromEntries(r.items.map((s) => [s.id, s.name]))), () => setServers({})); }, []);
@@ -52,7 +55,7 @@ export default function NotificationsPage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="text-xs text-muted">{t('notifications-page.server')}<select className={`${SELECT} mt-1 block`} value={server} onChange={(e) => setServer(e.target.value)} aria-label={t('notifications-page.filterServer')}><option value="">{t('notifications-page.all')}</option>{Object.entries(servers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select></label>
           <label className="text-xs text-muted">{t('notifications-page.type')}<select className={`${SELECT} mt-1 block`} value={event} onChange={(e) => setEvent(e.target.value)} aria-label={t('notifications-page.filterType')}><option value="">{t('notifications-page.all')}</option>{meta.events.map((e) => <option key={e} value={e}>{eventLabel(e)}</option>)}</select></label>
-          <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} className="h-4 w-4" />{t('notifications-page.unreadOnly')}</label>
+          <label className="flex items-center gap-2 pb-2 text-sm"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnread(e.target.checked ? '1' : '')} className="h-4 w-4" />{t('notifications-page.unreadOnly')}</label>
           <span className="ml-auto flex flex-wrap items-center gap-2 pb-0.5">
             <span className="text-xs text-muted" data-testid="note-total">{tn('notifications-page.entries', meta.total)} · {t('notifications-page.unread', { n: meta.unread })}</span>
             {meta.unread > 0 && <Button size="sm" variant="secondary" onClick={() => void act('/notifications/read', { all: true })}>{t('notif-ui.markAllRead')}</Button>}

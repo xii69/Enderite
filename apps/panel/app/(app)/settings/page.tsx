@@ -16,6 +16,8 @@ import { InstallAppCard } from '@/components/install-app';
 import { PasskeysCard } from '@/components/passkeys-card';
 import { TokensCard } from '@/components/tokens-card';
 import { IpPolicyCard } from '@/components/ip-policy-card';
+import { ScrollTabs } from '@/components/scroll-tabs';
+import { useUrlParams } from '@/lib/url-state';
 import { useDialogs } from '@/components/ui/dialogs';
 import { rich } from '@/lib/i18n/rich';
 
@@ -146,19 +148,30 @@ function LoginHistorySection() {
   );
 }
 
+const TABS = ['appearance', 'security', 'tokens', 'backups', 'updates'] as const;
+type Tab = (typeof TABS)[number];
+
 export default function SettingsPage() {
   const { can, me } = useAuth();
   const { t } = useT();
+  const url = useUrlParams();
+  const shown = TABS.filter((k) => (k === 'backups' ? can('backups.destinations') : k === 'updates' ? can('updates.manage') : true));
+  const asked = url.get('tab') as Tab | null;
+  const tab = asked && shown.includes(asked) ? asked : 'appearance';
+  const columns = 'grid items-start gap-6 xl:grid-cols-2';
+  const column = 'min-w-0 space-y-6';
   return (
     <div className="space-y-6">
       <header><h1 className="text-xl font-semibold">{t('settings.title')}</h1><p className="text-sm text-muted">{t('settings.subtitle')}</p></header>
-      <div className="grid items-start gap-6 xl:grid-cols-2">
-        <div className="min-w-0 space-y-6"><AppearanceCard /><CategoryIconsCard /><InstallAppCard /><PasswordForm /><PasskeysCard /><TotpSection /><SessionsSection /><LoginHistorySection /><TokensCard /></div>
-        <div className="min-w-0 space-y-6">
-          {can('backups.destinations') && <Destinations />}
-          {can('updates.manage') && <UpdatesCard />}
-          {me?.isOwner && <SiteAppearanceCard />}
-          {me?.isOwner && <IpPolicyCard />}
+      <div className="md:flex md:items-start md:gap-6 lg:block lg:space-y-6">
+        <ScrollTabs label={t('settings-page.sections')} current={tab} tabs={shown.map((k) => ({ key: k, label: t(`settings-page.tab.${k}`) }))}
+          onSelect={(k) => { if (k !== tab) url.only({ tab: k === 'appearance' ? null : k }); }} />
+        <div className="mt-6 min-w-0 flex-1 md:mt-0">
+          {tab === 'appearance' && <div className={columns}><div className={column}><AppearanceCard />{me?.isOwner && <SiteAppearanceCard />}</div><div className={column}><CategoryIconsCard /><InstallAppCard /></div></div>}
+          {tab === 'security' && <div className={columns}><div className={column}><PasswordForm /><TotpSection /><PasskeysCard />{me?.isOwner && <IpPolicyCard />}</div><div className={column}><SessionsSection /><LoginHistorySection /></div></div>}
+          {tab === 'tokens' && <TokensCard />}
+          {tab === 'backups' && <Destinations />}
+          {tab === 'updates' && <UpdatesCard />}
         </div>
       </div>
     </div>

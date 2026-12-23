@@ -4,7 +4,7 @@ Every administrator can choose the panel's language, theme and the section a ser
 
 ## Language
 
-**Settings → Language and appearance → Language.** The choice is saved on your account, so it follows you to every browser. Leave it on **Panel default** to use whatever the owner chose.
+**Settings → Appearance → Language.** The choice is saved on your account, so it follows you to every browser. Leave it on **Panel default** to use whatever the owner chose.
 
 The panel ships in English, Spanish, French, German, Portuguese, Russian, Turkish, Persian, Arabic and Simplified Chinese. Persian and Arabic are written right to left, and the whole layout mirrors.
 
@@ -21,13 +21,13 @@ To add a language, create a file like `es.ts`, add it to `index.ts`, and add one
 
 ## Themes
 
-**Settings → Language and appearance → Theme.** Eleven are included: Follow the device (switches between Dark and Light with your system), Dark, Light, Midnight, Nord, Dracula, Forest, Sunset, Solarized light, Paper and High contrast. A theme is chosen per account; **Panel default** follows the owner's choice. **Density** (comfortable or compact) is kept per browser, because a phone and a desktop usually want different ones.
+**Settings → Appearance → Theme.** Eleven are included: Follow the device (switches between Dark and Light with your system), Dark, Light, Midnight, Nord, Dracula, Forest, Sunset, Solarized light, Paper and High contrast. A theme is chosen per account; **Panel default** follows the owner's choice. **Density** (comfortable or compact) is kept per browser, because a phone and a desktop usually want different ones.
 
 The theme is applied before the page is drawn, so there is no flash of the wrong colours.
 
 ## Icons
 
-**Settings → Icons.** Every page in the menu has its own icon and colour. Click one to change either of them.
+**Settings → Appearance → Icons.** Every page in the menu has its own icon and colour. Click one to change either of them.
 
 - **The twelve named colours follow the theme:** each theme has its own shade of them, so the icons keep fitting when you switch.
 - **A custom colour** (the dropper) stays exactly as you picked it in every theme.
@@ -38,7 +38,7 @@ Servers have an icon too; see [Servers](servers.md#a-servers-icon).
 
 ## The section a server opens on
 
-**Settings → Language and appearance → Section a server opens on.** Pick, for example, **Console** and every server you open from the list or the dashboard lands on its console instead of the Overview. The choice is saved on your account and follows you between browsers.
+**Settings → Appearance → Section a server opens on.** Pick, for example, **Console** and every server you open from the list or the dashboard lands on its console instead of the Overview. The choice is saved on your account and follows you between browsers.
 
 - A link that names a section (such as one from a notification or the command palette) always opens that section.
 - If the chosen section does not exist for a server (**Shell** on a game server, **Plugins** on Vanilla) or you do not have the permission for it, that server opens on **Overview** instead.

@@ -11,6 +11,7 @@ import { ErrorText } from '@/components/ui/input';
 import { ScheduleFields } from '@/components/server/schedule-form';
 import { cn, timeAgo } from '@/lib/utils';
 import { useDialogs } from '@/components/ui/dialogs';
+import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 
 interface Hist { at: string; success: boolean; metadata: { status?: string; error?: string; player?: string } }
@@ -25,7 +26,8 @@ export function SchedulesTab({ server }: { server: ServerDto }) {
   const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const [f, setF] = useState<TaskForm>(() => emptyForm(tz()));
   /** The task being edited, or null when the form adds a new one. */
-  const [editing, setEditing] = useState<TaskDto | null>(null);
+  const [editId, setEditId] = useUrlOpen('task');
+  const editing = tasks?.find((x) => x.id === editId && isEditable(x)) ?? null;
   const nameInput = useRef<HTMLInputElement>(null);
   const base = `/servers/${server.id}/tasks`;
   const load = useCallback(() => api<TaskDto[]>('GET', base).then(setTasks).catch((e) => setError((e as Error).message)), [base]);
@@ -39,12 +41,21 @@ export function SchedulesTab({ server }: { server: ServerDto }) {
   }, [anyRunning, anyEvent, base]);
   const act = async (fn: () => Promise<unknown>): Promise<boolean> => { setError(''); try { await fn(); await load(); return true; } catch (e) { setError((e as Error).message); return false; } };
 
-  function startEdit(task: TaskDto) {
-    setError(''); setEditing(task); setF(formFromTask(task, emptyForm(tz())));
-    // the form is above the list: bring it into view and put the cursor in the first field
-    requestAnimationFrame(() => { nameInput.current?.scrollIntoView({ block: 'center', behavior: 'smooth' }); nameInput.current?.focus(); });
+  // The form follows the address, so going back leaves the task. It is filled in the same render that opens it (not in an effect), so
+  // nothing typed can land in the old form; the list is read again now and then, which must not touch what is typed.
+  const [filledFor, setFilledFor] = useState('');
+  const editingId = editing?.id ?? '';
+  if (filledFor !== editingId) {
+    setFilledFor(editingId);
+    setError(''); setF(editing ? formFromTask(editing, emptyForm(tz())) : emptyForm(tz()));
   }
-  const stopEdit = () => { setEditing(null); setF(emptyForm(tz())); setError(''); };
+  useEffect(() => {
+    // the form is above the list: bring it into view and put the cursor in the first field
+    if (!editingId) return;
+    nameInput.current?.focus({ preventScroll: true });
+    nameInput.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [editingId]);
+  const stopEdit = () => setEditId('');
 
   async function submit(e: FormEvent) {
     e.preventDefault(); setError('');
@@ -83,7 +94,7 @@ export function SchedulesTab({ server }: { server: ServerDto }) {
                 <span className="ms-auto flex flex-wrap gap-1.5">
                   {task.running ? <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `${base}/${task.id}/cancel`, {}))} aria-label={t('steps.stopLabel', { name: task.name })}><Square size={13} aria-hidden /> {t('steps.stop')}</Button>
                     : <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `${base}/${task.id}/run`, {}))} aria-label={t('sched.runNowLabel', { name: task.name })}><Play size={13} aria-hidden /> {t('sched.runNow')}</Button>}
-                  {isEditable(task) && <Button size="sm" variant="secondary" onClick={() => startEdit(task)} aria-label={t('sched.edit', { name: task.name })}><Pencil size={13} aria-hidden /> {t('common.edit')}</Button>}
+                  {isEditable(task) && <Button size="sm" variant="secondary" onClick={() => { if (task.id !== editId) setEditId(task.id); }} aria-label={t('sched.edit', { name: task.name })}><Pencil size={13} aria-hidden /> {t('common.edit')}</Button>}
                   <Button size="sm" variant="secondary" onClick={() => void act(() => api('PATCH', `${base}/${task.id}`, { enabled: !task.enabled }))}>{task.enabled ? t('sched.pause') : t('sched.resume')}</Button>
                   <Button size="sm" variant="secondary" onClick={() => void showHistory(task.id)} aria-label={t('sched.history', { name: task.name })}><History size={13} aria-hidden /></Button>
                   <Button size="sm" variant="danger" onClick={() => void ask({ title: t('sched.deleteTitle'), body: `“${task.name}”`, confirm: t('common.delete'), danger: true }).then((yes) => { if (yes) { if (editing?.id === task.id) stopEdit(); void act(() => api('DELETE', `${base}/${task.id}`)); } })} aria-label={t('sched.delete', { name: task.name })}><Trash2 size={13} aria-hidden /></Button>

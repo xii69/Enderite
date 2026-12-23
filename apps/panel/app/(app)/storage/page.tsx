@@ -12,6 +12,7 @@ import { Card, CardTitle } from '@/components/ui/card';
 import { ErrorText } from '@/components/ui/input';
 import { cn, formatBytes, timeAgo } from '@/lib/utils';
 import { segmentLabel, breakdown, buildInsights, dataFilesystem, describePath, fsLevel, pct, type Insight } from '@/lib/storage';
+import { useUrlParams } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
 
@@ -35,14 +36,15 @@ export default function StoragePage() {
   const { confirm } = useDialogs();
   const manage = can('nodes.manage');
   const [nodes, setNodes] = useState<NodeDto[]>([]);
-  const [nodeId, setNodeId] = useState('');
+  const url = useUrlParams();
+  const nodeId = url.get('node') ?? (nodes.find((x) => x.isLocal) ?? nodes[0])?.id ?? '';
   const [s, setS] = useState<StorageDto | null>(null);
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  useEffect(() => { api<NodeDto[]>('GET', '/nodes').then((n) => { setNodes(n); setNodeId((cur) => cur || (n.find((x) => x.isLocal) ?? n[0])?.id || ''); }).catch((e) => setErr((e as Error).message)); }, []);
+  useEffect(() => { api<NodeDto[]>('GET', '/nodes').then((n) => { setNodes(n); }).catch((e) => setErr((e as Error).message)); }, []);
   const load = useCallback(() => {
     if (!nodeId) return Promise.resolve();
     setLoading(true);
@@ -88,7 +90,7 @@ export default function StoragePage() {
           <p className="text-sm text-muted">{tx('storage-page.whereDiskSpaceGoes')}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {nodes.length > 1 && <select aria-label={tx('storage-page.node')} className={SELECT} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>{nodes.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select>}
+          {nodes.length > 1 && <select aria-label={tx('storage-page.node')} className={SELECT} value={nodeId} onChange={(e) => url.set({ node: e.target.value })}>{nodes.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select>}
           <Button variant="secondary" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw size={14} className={cn('mr-1', loading && 'animate-spin')} aria-hidden />{tx('storage-page.refresh')}</Button>
           {manage && <Button variant="secondary" size="sm" onClick={() => void scan(false)} disabled={busy || running} data-testid="scan-data"><ScanSearch size={14} className="mr-1" aria-hidden />{tx('storage-page.scanEnderiteData')}</Button>}
           {manage && <Button size="sm" onClick={() => void scan(true)} disabled={busy || running} data-testid="scan-host"><ScanSearch size={14} className="mr-1" aria-hidden />{tx('storage-page.scanWholeMachine')}</Button>}

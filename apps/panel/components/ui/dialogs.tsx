@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { tr } from '@/lib/i18n';
+import { windowsSettled } from '@/lib/back-layer';
 import { Input } from '@/components/ui/input';
 import { CancelButton, Modal } from '@/components/ui/modal';
 
@@ -28,17 +29,18 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
     confirm: (o) => new Promise<boolean>((done) => show({ k: 'confirm', o, done })),
     prompt: (o) => new Promise<string | null>((done) => show({ k: 'prompt', o, done })),
   }), [show]);
-  const close = () => { pending.current = null; setOpen(null); };
+  // the answer is given once the dialog and its history entry are gone, because what follows may go to another page
+  const finish = (answer: () => void) => { pending.current = null; setOpen(null); void windowsSettled().then(answer); };
   return (
     <Ctx.Provider value={api}>
       {children}
       {open?.k === 'confirm' && (
-        <Modal title={open.o.title} onClose={() => { open.done(false); close(); }}
-          footer={<><CancelButton onClick={() => { open.done(false); close(); }} /><Button variant={open.o.danger ? 'danger' : 'primary'} data-autofocus data-testid="confirm-ok" onClick={() => { open.done(true); close(); }}>{open.o.confirm ?? tr('ui-lib.continue')}</Button></>}>
+        <Modal title={open.o.title} onClose={() => finish(() => open.done(false))}
+          footer={<><CancelButton onClick={() => finish(() => open.done(false))} /><Button variant={open.o.danger ? 'danger' : 'primary'} data-autofocus data-testid="confirm-ok" onClick={() => finish(() => open.done(true))}>{open.o.confirm ?? tr('ui-lib.continue')}</Button></>}>
           <div data-testid="confirm-dialog">{open.o.body}</div>
         </Modal>
       )}
-      {open?.k === 'prompt' && <PromptModal o={open.o} done={(v) => { open.done(v); close(); }} />}
+      {open?.k === 'prompt' && <PromptModal o={open.o} done={(v) => finish(() => open.done(v))} />}
     </Ctx.Provider>
   );
 }

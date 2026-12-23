@@ -50,7 +50,7 @@ Every option, and the other Linux distributions: [Installing](../INSTALL.md).
 ## 3. Sign in and protect your account
 
 1. Open the address in your browser and sign in.
-2. Open **Settings**. Change the password and turn on **two-factor authentication**: scan the QR code with an authenticator app and **keep the recovery codes**.
+2. Open **Settings → Security**. Change the password and turn on **two-factor authentication**: scan the QR code with an authenticator app and **keep the recovery codes**.
 3. Open **Nodes**. Your machine appears as `local` and should say **Online**. If it does not, see [Troubleshooting](troubleshooting.md#the-node-shows-offline).
 
 ## 4. Create your first server
@@ -97,7 +97,7 @@ The full story, with examples: [Networking and ports](networking.md).
 
 ## Make it yours
 
-In **Settings** you can pick the panel's language and theme, and the section a server opens on (many people like **Console** better than Overview). Changing the address, HTTPS or a port later is covered in [Changing things later](changing-things.md).
+In **Settings → Appearance** you can pick the panel's language and theme, and the section a server opens on (many people like **Console** better than Overview). Changing the address, HTTPS or a port later is covered in [Changing things later](changing-things.md).
 
 ## Use it as an app
 
@@ -105,7 +105,7 @@ Enderite can be installed as a web app: it opens in its own window, with its own
 
 | Where | How |
 |---|---|
-| Chrome, Edge, Brave, Opera, Samsung Internet (Windows, macOS, Linux, ChromeOS, Android) | Press **Install app** in Settings, or **Install** on the banner at the top of the panel (dismiss it and it stays away for 30 days). Without the button: the install icon at the right end of the address bar, or the browser menu → **Install Enderite…** / **Add to Home screen** |
+| Chrome, Edge, Brave, Opera, Samsung Internet (Windows, macOS, Linux, ChromeOS, Android) | Press **Install app** in Settings → Appearance, or **Install** on the banner at the top of the panel (dismiss it and it stays away for 30 days). Without the button: the install icon at the right end of the address bar, or the browser menu → **Install Enderite…** / **Add to Home screen** |
 | Safari on iPhone and iPad (also other browsers on iOS) | **Share** → **Add to Home Screen** (iOS or iPadOS 16.4 or newer). Safari has no install button, so the panel can only show the steps. Notifications on iOS need the app added this way |
 | Safari 17 on a Mac | **File → Add to Dock…** |
 | Firefox on a computer | Not offered by the browser, as far as the panel can tell: use Chrome or Edge (or Safari 17 on a Mac) |

@@ -9,6 +9,7 @@ import { anyInstalling, customProblem, STATUS_TEXT } from '@/lib/java';
 import { Button } from '@/components/ui/button';
 import { Card, CardTitle } from '@/components/ui/card';
 import { ErrorText, Input, Label } from '@/components/ui/input';
+import { useUrlParams } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
 
@@ -19,7 +20,8 @@ export default function JavaPage() {
   const { can } = useAuth();
   const manage = can('java.manage');
   const [nodes, setNodes] = useState<NodeDto[] | null>(null);
-  const [nodeId, setNodeId] = useState('');
+  const url = useUrlParams();
+  const nodeId = url.get('node') ?? nodes?.[0]?.id ?? '';
   const [data, setData] = useState<{ runtimes: JavaRuntimeDto[]; catalog: JavaCatalogDto } | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -29,7 +31,7 @@ export default function JavaPage() {
   const [busy, setBusy] = useState(false);
   const [confirmDel, setConfirmDel] = useState('');
 
-  useEffect(() => { api<NodeDto[]>('GET', '/nodes').then((n) => { setNodes(n); setNodeId((c) => c || n[0]?.id || ''); }).catch((e) => setError((e as Error).message)); }, []);
+  useEffect(() => { api<NodeDto[]>('GET', '/nodes').then((n) => { setNodes(n); }).catch((e) => setError((e as Error).message)); }, []);
 
   const load = useCallback(async () => {
     try { setData(await api<{ runtimes: JavaRuntimeDto[]; catalog: JavaCatalogDto }>('GET', '/java')); } catch (e) { setError((e as Error).message); }
@@ -81,7 +83,7 @@ export default function JavaPage() {
       {note && <p className="text-sm text-ok" role="status">{note}</p>}
       {multiNode && (
         <div className="max-w-xs"><Label htmlFor="jnode">{tx('java-page.node')}</Label>
-          <select id="jnode" className={SELECT} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>{nodes?.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></div>
+          <select id="jnode" className={SELECT} value={nodeId} onChange={(e) => url.set({ node: e.target.value })}>{nodes?.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}</select></div>
       )}
       <Card>
         <CardTitle>{tx('java-page.installedRuntimes')}</CardTitle>

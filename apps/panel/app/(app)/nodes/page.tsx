@@ -9,6 +9,7 @@ import { ErrorText, Input, Label } from '@/components/ui/input';
 import { NodeCard } from '@/components/node-card';
 import { nodeEnrolCommand, nodeInstallCommand } from '@/lib/node-install';
 import { useDialogs } from '@/components/ui/dialogs';
+import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
 
@@ -18,18 +19,28 @@ export default function NodesPage() {
   const { t } = useT();
   const { confirm: ask } = useDialogs();
   const [nodes, setNodes] = useState<NodeDto[] | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useUrlOpen('add');
   const [error, setError] = useState('');
   const [reveal, setReveal] = useState<SecretReveal | null>(null);
   const [note, setNote] = useState('');
-  const [enrol, setEnrol] = useState<{ name: string; token: string; expiresAt: string } | null>(null);
+  const [enrol, setEnrol] = useState({ name: '', token: '', expiresAt: '' });
+  const [enrolling, setEnrolling] = useUrlOpen('enrol');
   const [enrolName, setEnrolName] = useState('');
   const [enrolAddress, setEnrolAddress] = useState('');
+  const [limitsFor, setLimitsFor] = useUrlOpen('limits');
   const [limits, setLimits] = useState<{ id: string; maxServers: string; memoryLimitMb: string; diskLimitMb: string } | null>(null);
   const [form, setForm] = useState({ name: '', fqdn: '', port: '8443', scheme: 'https', isLocal: false, tlsFingerprint: '' });
 
   const load = useCallback(() => api<NodeDto[]>('GET', '/nodes').then(setNodes).catch((e) => setError((e as Error).message)), []);
   useEffect(() => { void load(); }, [load]);
+
+  // the form starts with the limits the node has when it is opened
+  const limited = nodes?.find((n) => n.id === limitsFor);
+  const limitedId = limited?.id;
+  useEffect(() => {
+    setLimits(limited ? { id: limited.id, maxServers: limited.maxServers?.toString() ?? '', memoryLimitMb: limited.memoryLimitMb?.toString() ?? '', diskLimitMb: limited.diskLimitMb?.toString() ?? '' } : null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [limitedId]);
 
   async function create(e: FormEvent) {
     e.preventDefault(); setError('');
@@ -71,7 +82,7 @@ export default function NodesPage() {
   async function saveLimits(e: FormEvent) {
     e.preventDefault(); if (!limits) return; setError('');
     const num = (v: string) => (v.trim() === '' ? null : Number(v));
-    try { await api('PATCH', `/nodes/${limits.id}`, { maxServers: num(limits.maxServers), memoryLimitMb: num(limits.memoryLimitMb), diskLimitMb: num(limits.diskLimitMb) }); setLimits(null); await load(); } catch (err) { setError((err as Error).message); }
+    try { await api('PATCH', `/nodes/${limits.id}`, { maxServers: num(limits.maxServers), memoryLimitMb: num(limits.memoryLimitMb), diskLimitMb: num(limits.diskLimitMb) }); setLimitsFor(''); await load(); } catch (err) { setError((err as Error).message); }
   }
 
   async function remove(n: NodeDto) {
@@ -83,12 +94,12 @@ export default function NodesPage() {
     <div className="space-y-6">
       <header className="flex items-center justify-between">
         <div><h1 className="text-xl font-semibold">{t('nodes-page.nodes')}</h1><p className="text-sm text-muted">{t('nodes-page.machinesRunningEnderiteDaemon')}</p></div>
-        <div className="flex gap-2"><Button variant="secondary" onClick={() => setEnrol(enrol ? null : { name: '', token: '', expiresAt: '' })}><Terminal size={15} aria-hidden />{t('nodes-page.enrolNode')}</Button><Button onClick={() => setAdding(!adding)}><Plus size={15} aria-hidden />{t('nodes-page.addNode')}</Button></div>
+        <div className="flex gap-2"><Button variant="secondary" onClick={() => { if (!enrolling) setEnrol({ name: '', token: '', expiresAt: '' }); setEnrolling(!enrolling); }}><Terminal size={15} aria-hidden />{t('nodes-page.enrolNode')}</Button><Button onClick={() => setAdding(!adding)}><Plus size={15} aria-hidden />{t('nodes-page.addNode')}</Button></div>
       </header>
       <ErrorText>{error}</ErrorText>
       {note && <p role="status" className="text-sm text-ok">{note}</p>}
 
-      {enrol && (
+      {enrolling && (
         <Card className="space-y-3">
           <h2 className="font-medium">{t('nodes-page.enrolRemoteNode')}</h2>
           {!enrol.token ? (
@@ -112,7 +123,7 @@ export default function NodesPage() {
               <details className="text-xs text-muted"><summary className="cursor-pointer">{t('nodes-page.daemonAlreadyInstalledMachine')}</summary>
                 <pre className="mt-2 overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-border bg-bg p-3 font-mono">{typeof window === 'undefined' ? '' : nodeEnrolCommand(window.location.origin, enrol.token, enrolAddress)}</pre>
                 <p className="mt-1">{rich(t('nodes-page.thenStartCodeEnderite'), { code: (c) => <code className="font-mono">{c}</code> })}</p></details>
-              <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => void navigator.clipboard.writeText(nodeInstallCommand(window.location.origin, enrol.token, enrolAddress))}>{t('nodes-page.copyCommand')}</Button><Button size="sm" variant="ghost" onClick={() => { setEnrol(null); setEnrolAddress(''); void load(); }}>{t('common.done')}</Button></div>
+              <div className="flex gap-2"><Button size="sm" variant="secondary" onClick={() => void navigator.clipboard.writeText(nodeInstallCommand(window.location.origin, enrol.token, enrolAddress))}>{t('nodes-page.copyCommand')}</Button><Button size="sm" variant="ghost" onClick={() => { setEnrolling(false); setEnrol({ name: '', token: '', expiresAt: '' }); setEnrolAddress(''); void load(); }}>{t('common.done')}</Button></div>
             </>
           )}
         </Card>
@@ -149,12 +160,12 @@ export default function NodesPage() {
             <div key={n.id}>
               <NodeCard node={n} withCharts />
               {n.memoryNote && <p role="note" className="mt-2 rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-xs text-warn" data-testid="node-memory-note">{n.memoryNote}</p>}
-              {limits?.id === n.id && (
+              {limitsFor === n.id && limits?.id === n.id && (
                 <Card className="mt-2"><form onSubmit={saveLimits} className="flex flex-wrap items-end gap-3" aria-label={t('nodes-page.limits', { name: n.name })}>
                   <div><Label htmlFor="l-max">{t('nodes-page.maxServers')}</Label><Input id="l-max" type="number" min={1} placeholder={t('nodes-page.noCap')} value={limits.maxServers} onChange={(e) => setLimits({ ...limits, maxServers: e.target.value })} /></div>
                   <div><Label htmlFor="l-mem">{t('nodes-page.memoryLimitMib')}</Label><Input id="l-mem" type="number" min={256} placeholder={t('nodes-page.none')} value={limits.memoryLimitMb} onChange={(e) => setLimits({ ...limits, memoryLimitMb: e.target.value })} /></div>
                   <div><Label htmlFor="l-disk">{t('nodes-page.diskLimitMib')}</Label><Input id="l-disk" type="number" min={512} placeholder={t('nodes-page.none')} value={limits.diskLimitMb} onChange={(e) => setLimits({ ...limits, diskLimitMb: e.target.value })} /></div>
-                  <Button type="submit" size="sm">{t('common.save')}</Button><Button type="button" size="sm" variant="ghost" onClick={() => setLimits(null)}>{t('common.cancel')}</Button>
+                  <Button type="submit" size="sm">{t('common.save')}</Button><Button type="button" size="sm" variant="ghost" onClick={() => setLimitsFor('')}>{t('common.cancel')}</Button>
                   <p className="basis-full text-xs text-muted">{t('nodes-page.whatPanelMayAllocate')}</p>
                 </form></Card>
               )}
@@ -163,7 +174,7 @@ export default function NodesPage() {
                 {n.secretRotationPending && <span className="self-center text-xs text-warn">{t('nodes-page.secretRotationPending')}</span>}
                 <span className="mr-auto self-center text-xs text-muted">{n.maxServers != null ? `${t('nodes-page.maxServers2', { maxServers: n.maxServers })} ` : ''}{n.memoryLimitMb != null ? `${t('nodes-page.mibMemoryLimit', { memoryLimitMb: n.memoryLimitMb })} ` : ''}{n.diskLimitMb != null ? t('nodes-page.mibDiskLimit', { diskLimitMb: n.diskLimitMb }) : ''}</span>
                 <Button size="sm" variant="secondary" onClick={() => void toggleCordon(n)}><Ban size={14} aria-hidden />{n.cordoned ? t('nodes-page.uncordon') : t('nodes-page.cordon')}</Button>
-                <Button size="sm" variant="secondary" onClick={() => setLimits({ id: n.id, maxServers: n.maxServers?.toString() ?? '', memoryLimitMb: n.memoryLimitMb?.toString() ?? '', diskLimitMb: n.diskLimitMb?.toString() ?? '' })}><Settings2 size={14} aria-hidden />{t('nodes-page.limits2')}</Button>
+                <Button size="sm" variant="secondary" onClick={() => { if (limitsFor !== n.id) setLimitsFor(n.id); }}><Settings2 size={14} aria-hidden />{t('nodes-page.limits2')}</Button>
                 <Button size="sm" variant="secondary" onClick={() => void rotate(n)}><KeyRound size={14} aria-hidden />{t('nodes-page.rotateSecret2')}</Button>
                 <Button size="sm" variant="danger" onClick={() => void remove(n)}><Trash2 size={14} aria-hidden />{t('nodes-page.remove')}</Button>
               </div>

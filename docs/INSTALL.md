@@ -122,7 +122,7 @@ The installer remembers your choices in `/etc/enderite/install.conf`. To change 
 At the end it prints the panel URL and the administrator login. A generated password is shown once and saved to `/root/enderite-admin.txt`; store it and delete the file.
 Then:
 
-1. Open the URL, sign in, change the password under **Settings** and turn on two-factor authentication.
+1. Open the URL, sign in, change the password under **Settings → Security** and turn on two-factor authentication.
 2. **Servers → New server.** The first install downloads the Java image and the server software.
 
 **It does not open Minecraft ports.** New servers listen on `127.0.0.1` only. Pick a wider exposure and open the port yourself: [Networking and ports](guide/networking.md).
