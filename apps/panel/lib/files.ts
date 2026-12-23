@@ -18,6 +18,8 @@ export function breadcrumbs(p: string): { name: string; path: string }[] {
 const LANGS: Record<string, string> = {
   yml: 'yaml', yaml: 'yaml', json: 'json', toml: 'ini', properties: 'ini', cfg: 'ini', conf: 'ini', ini: 'ini',
   txt: 'plaintext', log: 'plaintext', md: 'markdown', xml: 'xml', sh: 'shell', js: 'javascript', html: 'html', css: 'css', csv: 'plaintext', mcmeta: 'json',
+  env: 'ini', hocon: 'ini', lang: 'ini', json5: 'javascript', jsonc: 'javascript', ts: 'typescript', py: 'python', lua: 'lua', kts: 'kotlin', bat: 'bat', cmd: 'bat',
+  sk: 'plaintext', mcfunction: 'plaintext', snbt: 'plaintext', secret: 'plaintext', list: 'plaintext', example: 'plaintext', dist: 'plaintext',
 };
 const TEXT_NAMES = new Set(['eula.txt', 'server.properties', 'bukkit.yml', 'spigot.yml', 'paper.yml', 'commands.yml', 'help.yml', 'permissions.yml', 'ops.json', 'whitelist.json', 'banned-players.json', 'banned-ips.json', 'usercache.json']);
 
@@ -77,8 +79,8 @@ export function fileKind(e: Pick<FileEntry, 'name' | 'type'>): FileKind {
   if (isArchiveName(e.name)) return 'archive';
   if (ext === 'jar') return 'jar';
   if (['png', 'jpg', 'jpeg', 'gif', 'webp', 'ico', 'svg'].includes(ext)) return 'image';
-  if (['yml', 'yaml', 'json', 'toml', 'properties', 'cfg', 'conf', 'ini', 'xml', 'sh', 'js', 'html', 'css', 'mcmeta'].includes(ext)) return 'code';
-  if (['txt', 'log', 'md', 'csv'].includes(ext)) return 'text';
+  if (['yml', 'yaml', 'json', 'toml', 'properties', 'cfg', 'conf', 'ini', 'xml', 'sh', 'js', 'html', 'css', 'mcmeta', 'env', 'hocon', 'lang', 'json5', 'jsonc', 'ts', 'py', 'lua', 'kts', 'bat', 'cmd', 'sk', 'mcfunction', 'snbt'].includes(ext)) return 'code';
+  if (['txt', 'log', 'md', 'csv', 'secret', 'list', 'example', 'dist'].includes(ext)) return 'text';
   return 'other';
 }
 
