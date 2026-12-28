@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Enderite updater for Ubuntu and Debian.
 #   sudo ./scripts/update.sh                 # pull the latest main, back up the database, rebuild, migrate, restart, verify
-#   sudo ./scripts/update.sh --ref v1.2.0    # a branch or tag
+#   sudo ./scripts/update.sh --ref v1.2.0    # install exactly this tag (or branch); your checkout is left as it is
 #   sudo ./scripts/update.sh --no-backup     # skip the pre-update database dump
 #   sudo ./scripts/update.sh --yes           # no confirmation questions (recommended answers)
 # Everything else is passed to the installer (install.sh), which remembers your earlier choices
@@ -13,14 +13,17 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ETC=/etc/enderite
 BACKUP_DIR=/var/backups/enderite
 KEEP=3   # database dumps kept in $BACKUP_DIR (newest first; older ones are deleted)
-BACKUP=1; PULL=1; YES=0; PASS=()
+BACKUP=1; PULL=1; YES=0; PASS=(); REF=""; REPO=""; SRC=""; TMP=""
 
 usage() { sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; }
 die() { echo "error: $*" >&2; exit 1; }
+ARGS="$*"
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --no-backup) BACKUP=0; shift;;
     --no-pull) PULL=0; shift;;
+    --ref) [[ -n "${2:-}" ]] || die "--ref needs a tag or branch"; REF="$2"; shift 2;;
+    --repo) [[ -n "${2:-}" ]] || die "--repo needs a URL"; REPO="$2"; shift 2;;
     -y|--yes) YES=1; PASS+=(--yes); shift;;
     -h|--help) usage; exit 0;;
     --uninstall|--purge) die "use scripts/uninstall.sh to remove Enderite";;
@@ -32,6 +35,13 @@ command -v apt-get >/dev/null 2>&1 || die "unsupported system: Enderite supports
 INSTALLER="$HERE/install.sh"
 [[ -x "$INSTALLER" ]] || die "$INSTALLER not found or not executable"
 [[ -f "$ETC/api.env" ]] || die "no installation found ($ETC/api.env is missing). Install first: sudo $INSTALLER"
+if [[ -n "$REF$REPO" ]]; then
+  [[ -e "$HERE/../.git" ]] || die "--ref and --repo need a git checkout, and this folder is not one. Run: git clone https://github.com/xii69/Enderite.git, then scripts/update.sh from there"
+  # An older update.sh pulls first and then starts this one with --no-pull; that must still honor --ref.
+  [[ $PULL -eq 1 || "${ENDERITE_UPDATE_REEXEC:-0}" == 1 ]] || die "--no-pull builds what is in your checkout: it cannot be combined with --ref or --repo"
+  for a in ${PASS[@]+"${PASS[@]}"}; do [[ "$a" != --source ]] || die "--source cannot be combined with --ref or --repo"; done
+  REF="${REF:-main}"
+fi
 
 conf() { sed -n "s/^$1=//p" "$ETC/install.conf" 2>/dev/null | head -n1 || true; }
 DB_NAME="$(conf DB_NAME)"; DB_NAME="${DB_NAME:-enderite}"
@@ -39,7 +49,7 @@ DB_NAME="$(conf DB_NAME)"; DB_NAME="${DB_NAME:-enderite}"
 # 0. Say what is about to happen and ask, unless --yes was given or this is the re-exec after the pull.
 if [[ "${ENDERITE_UPDATE_REEXEC:-0}" != 1 ]]; then
   cur="$(conf REVISION)"; running="$(docker ps -q --filter 'name=^enderite-' 2>/dev/null | wc -l | tr -d ' \n' || true)"
-  echo "Update Enderite${cur:+ (installed revision $cur)}"
+  echo "Update Enderite${cur:+ (installed revision $cur)}${REF:+ to $REF}"
   echo "  - the panel, API and daemon restart: the panel is unreachable for a minute or so"
   echo "  - ${running:-0} running Minecraft container(s) are NOT stopped; players stay connected"
   [[ $BACKUP -eq 1 ]] && echo "  - the database '$DB_NAME' is dumped to $BACKUP_DIR first (the last $KEEP dumps are kept)"
@@ -54,8 +64,29 @@ if [[ "${ENDERITE_UPDATE_REEXEC:-0}" != 1 ]]; then
   fi
 fi
 
-# 1. Refresh the checkout this script lives in (the installer fetches its own copy when run without one).
-if [[ $PULL -eq 1 && -d "$HERE/../.git" ]]; then
+# 1a. A chosen version: fetch it into a temporary folder and install from there, with that version's own installer.
+if [[ -n "$REF" ]]; then
+  ROOT="$(cd "$HERE/.." && pwd)"
+  echo "==> Fetching $REF"
+  GIT_TERMINAL_PROMPT=0 git -C "$ROOT" fetch --no-tags "${REPO:-origin}" "$REF" 2>&1 | sed 's/^/    /' \
+    || die "could not fetch '$REF': check the tag or branch name (nothing was changed)"
+  TMP="$(mktemp -d /var/tmp/enderite-update.XXXXXX)"
+  SRC="$TMP/src"
+  trap 'git -C "$ROOT" worktree remove --force "$SRC" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+  git -C "$ROOT" worktree add --detach "$SRC" 'FETCH_HEAD^{commit}' >/dev/null 2>&1 || die "could not unpack '$REF' (nothing was changed)"
+  INSTALLER="$SRC/scripts/install.sh"
+  [[ -x "$INSTALLER" ]] || die "'$REF' has no installer (nothing was changed)"
+  echo "    revision $(git -C "$SRC" rev-parse --short HEAD)"
+  # An older version cannot run on a database that a newer one has already migrated. Stop before touching anything.
+  applied="$(runuser -u postgres -- psql -d "$DB_NAME" -tAc 'SELECT migration_name FROM "_prisma_migrations" WHERE rolled_back_at IS NULL ORDER BY 1')" \
+    || die "could not read the database '$DB_NAME' to check that '$REF' can use it (nothing was changed)"
+  missing=()
+  for m in $applied; do [[ -f "$SRC/apps/api/prisma/migrations/$m/migration.sql" ]] || missing+=("$m"); done
+  (( ${#missing[@]} == 0 )) || die "'$REF' is older than your database: it does not know ${missing[*]}. Nothing was changed. To go back, first restore a database dump from before the newer version (see $BACKUP_DIR)."
+fi
+
+# 1b. Otherwise refresh the checkout this script lives in (the installer fetches its own copy when run without one).
+if [[ -z "$REF" && $PULL -eq 1 && -d "$HERE/../.git" ]]; then
   echo "==> Updating the checkout in $(cd "$HERE/.." && pwd)"
   before="$(git -C "$HERE/.." rev-parse --short HEAD)"
   if [[ -n "$(git -C "$HERE/.." status --porcelain --untracked-files=no)" ]]; then
@@ -91,9 +122,9 @@ if ! "$INSTALLER" ${PASS[@]+"${PASS[@]}"}; then
   echo "The update did not finish. Your servers' data is untouched." >&2
   [[ ${OUT:-} ]] && echo "Database dump from before the update: $OUT" >&2
   echo "Inspect: journalctl -u enderite-api -u enderite-panel -u enderite-daemon -n 80" >&2
-  echo "Re-run:  sudo $0   (the installer is safe to repeat)" >&2
+  echo "Re-run:  sudo $0${ARGS:+ $ARGS}   (the installer is safe to repeat)" >&2
   [[ ${OUT:-} ]] && echo "Restore the database (only if a migration broke it): sudo systemctl stop enderite-api && sudo sh -c 'runuser -u postgres -- pg_restore --clean --if-exists -d $DB_NAME < $OUT' && sudo systemctl start enderite-api" >&2
   exit 1
 fi
 echo
-echo "Update finished. Check anytime with: sudo $INSTALLER --verify"
+echo "Update finished. Check anytime with: sudo $HERE/install.sh --verify"

@@ -26,7 +26,7 @@ and the containers keep running. The panel is unreachable for a minute or so. Th
 | Option | Meaning |
 |---|---|
 | `--yes` | Do not ask; take the recommended answers. |
-| `--ref v1.2.0` | Update to a specific branch or tag instead of `main`. |
+| `--ref v1.2.0` | Install a specific tag or branch instead of the newest `main`. Your checkout is not changed, so the next plain update follows `main` again. A version older than your database is refused. |
 | `--no-pull` | Use the code already in your checkout. |
 | `--no-backup` | Skip the database dump. |
 
@@ -42,7 +42,7 @@ sudo sh -c 'runuser -u postgres -- pg_restore --clean --if-exists -d enderite < 
 sudo systemctl start enderite-api
 ```
 
-Going back to an older version is refused by the migration guard unless you restore the matching dump first.
+Going back to an older version is refused (by `--ref` before anything changes) unless you restore the matching dump first.
 
 ### Updating other machines (nodes)
 
