@@ -27,7 +27,10 @@ import { FileCopies } from './file-copies';
 
 const CodeEditor = dynamic(() => import('./code-editor'), { ssr: false, loading: () => <p className="grid h-[28rem] place-items-center text-sm text-muted">{tr('files-tab.loadingEditor')}</p> });
 
-interface Opened { path: string; original: string; value: string }
+/** sha256 is of the text in `original`; a node with an old daemon does not send one. */
+interface Opened { path: string; original: string; value: string; sha256?: string }
+/** What the server has now, when it is no longer what was opened. `theirs` is null when the file is gone. */
+interface Conflict { path: string; theirs: { content: string; binary: boolean; sha256?: string } | null }
 interface VersionRow { id: string; size: number; by: string | null; at: string }
 interface FoundRow { path: string; name: string; type: 'file' | 'dir'; size: number }
 interface Found { query: string; matches: FoundRow[]; truncated: boolean; folders: number }
@@ -72,6 +75,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   const [task, setTask] = useState<{ label: string; progress: number } | null>(null);
   const [uploading, setUploading] = useState<Uploading | null>(null);
   const [open, setOpen] = useState<Opened | null>(null);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [anchor, setAnchor] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -116,10 +120,10 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
     const path = joinPath(dir, openName);
     if (openRef.current?.path === path) return;
     let dead = false;
-    api<{ binary: boolean; content: string }>('GET', `/servers/${server.id}/files/content?path=${q(path)}`).then((f) => {
+    api<{ binary: boolean; content: string; sha256?: string }>('GET', `/servers/${server.id}/files/content?path=${q(path)}`).then((f) => {
       if (dead) return;
       if (f.binary) { setError(tx('files-tab.binaryFileDownloadInstead', { openName })); url.set({ open: null }, 'replace'); return; }
-      setOpen({ path, original: f.content, value: f.content });
+      setOpen({ path, original: f.content, value: f.content, sha256: f.sha256 });
     }).catch((e) => { if (!dead) { setError((e as Error).message); url.set({ open: null }, 'replace'); } });
     return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -346,14 +350,48 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   async function save() {
     if (!open) return;
     if (errorCount > 0 && !(await ask({ title: tx('files-tab.saveWith', { errors: plural(errorCount, 'syntaxError') }), body: tx('files-tab.hasMistakeServerMay', { path: open.path, line: issues.find((i) => i.severity === 'error')?.line, message: issues.find((i) => i.severity === 'error')?.message }), confirm: tx('files-tab.saveAnyway'), danger: true }))) return;
-    setBusy(true); setError(''); setNote('');
+    await store(open);
+  }
+  /** The file as the server has it now; null when it is gone. */
+  const serverCopy = (path: string) => api<NonNullable<Conflict['theirs']>>('GET', `/servers/${server.id}/files/content?path=${q(path)}`).catch((e: { status?: number }) => { if (e.status === 404) return null; throw e; });
+  const saved = async (file: Opened, sha256?: string) => {
+    setOpen((o) => (o?.path === file.path ? { ...o, original: file.value, sha256 } : o));
+    loadVersions(file.path);
+    setNote(server.state === 'RUNNING' ? tx('files-tab.savedRunningServerMay', { path: file.path }) : tx('files-tab.saved', { path: file.path }));
+    await reload();
+  };
+  /** Saves only over the text that was opened. `over` is the newer copy the user has chosen to replace. */
+  async function store(file: Opened, over?: Conflict) {
+    const expected = over ? over.theirs?.sha256 : file.sha256;
+    const base = over ? over.theirs?.content : file.original;
+    const changed = (now: Conflict['theirs']) => !now || now.binary || now.content !== base;
+    setBusy(true); setError(''); setNote(''); setConflict(null);
     try {
-      await api('PUT', `/servers/${server.id}/files/content?path=${q(open.path)}`, { content: open.value });
-      setOpen({ ...open, original: open.value });
-      loadVersions(open.path);
-      setNote(server.state === 'RUNNING' ? tx('files-tab.savedRunningServerMay', { path: open.path }) : tx('files-tab.saved', { path: open.path }));
-      await reload();
+      // without a checksum (old daemon, or the file was deleted) the only check is reading it again first
+      if (!expected && !(over && !over.theirs)) {
+        const now = await serverCopy(file.path);
+        if (now && !now.binary && now.content === file.value) return await saved(file, now.sha256);
+        if (changed(now)) return setConflict({ path: file.path, theirs: now });
+      }
+      try {
+        const r = await api<{ sha256?: string }>('PUT', `/servers/${server.id}/files/content?path=${q(file.path)}`, { content: file.value, ...(expected ? { expectedSha256: expected } : {}) });
+        await saved(file, r.sha256);
+      } catch (e) {
+        // 409 has other causes too (a detached disk), so only a file that really differs counts as a conflict
+        const status = (e as { status?: number }).status;
+        if (!expected || (status !== 409 && status !== 404)) throw e;
+        const now = await serverCopy(file.path);
+        if (now && !now.binary && now.content === file.value) return await saved(file, now.sha256);
+        if (!changed(now)) throw e;
+        setConflict({ path: file.path, theirs: now });
+      }
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+  function loadTheirs(c: Conflict) {
+    const t = c.theirs; if (!t || t.binary) return;
+    setConflict(null); setNote('');
+    setOpen((o) => (o?.path === c.path ? { ...o, original: t.content, value: t.content, sha256: t.sha256 } : o));
+    loadVersions(c.path);
   }
 
   // ───────── menus ─────────
@@ -690,6 +728,17 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
           <CodeEditor label={open.path} issues={issues} value={open.value} language={languageFor(open.path)} onChange={(v) => setOpen((o) => (o ? { ...o, value: v } : o))} onSave={() => void save()} />
           <p className="text-xs text-muted">{tx('files-tab.ctrlCmdSSaves')}</p>
         </Card>
+      )}
+
+      {open && conflict?.path === open.path && (
+        <Modal title={conflict.theirs ? tx('files-tab.fileChangedTitle') : tx('files-tab.fileGoneTitle')} onClose={() => setConflict(null)}
+          footer={<>
+            <CancelButton onClick={() => setConflict(null)} />
+            {conflict.theirs && !conflict.theirs.binary && <Button variant="secondary" onClick={() => loadTheirs(conflict)}>{tx('files-tab.loadServerVersion')}</Button>}
+            <Button variant="danger" onClick={() => void store(open, conflict)}>{conflict.theirs ? tx('files-tab.overwrite') : tx('files-tab.saveAnyway')}</Button>
+          </>}>
+          <p className="break-words">{conflict.theirs ? tx('files-tab.fileChangedBody', { path: open.path }) : tx('files-tab.fileGoneBody', { path: open.path })}</p>
+        </Modal>
       )}
 
       {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.names.length ? tx('files-tab.actionsSelectedItems') : tx('files-tab.folderActions')} items={menuItems(menu.names)} onClose={() => { setMenu(null); listRef.current?.focus({ preventScroll: true }); }} />}
