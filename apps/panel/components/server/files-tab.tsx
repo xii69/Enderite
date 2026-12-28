@@ -499,19 +499,20 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
         </div>
 
         {/* selection bar */}
-        {/* fixed-height slot: the bar appearing must not shift the rows, or a double-click lands on the wrong element */}
-        <div className="min-h-[3rem]">
+        {/* fixed height, never wrapping: a bar that grows on the first click moves the rows, and the second click of a
+            double-click then lands on the file above (which downloads if it can't be edited) */}
+        <div className="@container h-12">
         {selNames.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2" role="toolbar" aria-label={tx('files-tab.selectedItems')}>
-            <span className="mr-1 text-sm font-medium" aria-live="polite">{tx('files-tab.selected', { plural: plural(selNames.length, 'item'), value: selSize ? ` · ${formatBytes(selSize)}` : '' })}</span>
-            <Button size="sm" variant="secondary" onClick={() => download(selNames)}><Download size={14} aria-hidden />{tx('files-tab.download')}</Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => zip(selNames)}><Archive size={14} aria-hidden />{tx('files-tab.zip')}</Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setClip({ mode: 'copy', dir, names: selNames }); setNote(tx('files-tab.copiedOpenDestinationPaste', { plural: plural(selNames.length, 'item') })); }}><Copy size={14} aria-hidden />{tx('files-tab.copy')}</Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setClip({ mode: 'cut', dir, names: selNames }); setNote(tx('files-tab.readyMoveOpenDestination', { plural: plural(selNames.length, 'item') })); }}><Scissors size={14} aria-hidden />{tx('files-tab.cut')}</Button>
-            <Button size="sm" variant="danger" disabled={busy} onClick={() => del(selNames)}><Trash2 size={14} aria-hidden />{tx('common.delete')}</Button>
-            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSel(new Set())}><X size={14} aria-hidden />{tx('files-tab.clear')}</Button>
+          <div className="flex h-full items-center gap-1.5 overflow-x-auto rounded-lg border border-accent/30 bg-accent/10 px-3 [&>button]:shrink-0" role="toolbar" aria-label={tx('files-tab.selectedItems')}>
+            <span className="mr-1 min-w-0 truncate text-sm font-medium" aria-live="polite">{tx('files-tab.selected', { plural: plural(selNames.length, 'item'), value: selSize ? ` · ${formatBytes(selSize)}` : '' })}</span>
+            <Button size="sm" variant="secondary" onClick={() => download(selNames)} aria-label={tx('files-tab.download')} title={tx('files-tab.download')}><Download size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.download')}</span></Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => zip(selNames)} aria-label={tx('files-tab.zip')} title={tx('files-tab.zip')}><Archive size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.zip')}</span></Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setClip({ mode: 'copy', dir, names: selNames }); setNote(tx('files-tab.copiedOpenDestinationPaste', { plural: plural(selNames.length, 'item') })); }} aria-label={tx('files-tab.copy')} title={tx('files-tab.copy')}><Copy size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.copy')}</span></Button>
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setClip({ mode: 'cut', dir, names: selNames }); setNote(tx('files-tab.readyMoveOpenDestination', { plural: plural(selNames.length, 'item') })); }} aria-label={tx('files-tab.cut')} title={tx('files-tab.cut')}><Scissors size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.cut')}</span></Button>
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => del(selNames)} aria-label={tx('common.delete')} title={tx('common.delete')}><Trash2 size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('common.delete')}</span></Button>
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSel(new Set())} aria-label={tx('files-tab.clear')} title={tx('files-tab.clear')}><X size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.clear')}</span></Button>
           </div>
-        ) : <p className="px-1 py-2 text-sm text-muted">{entries === null ? tx('common.loading') : tx('files-tab.selectItemsZipCopy', { plural: plural(total, 'item'), value: filter ? ` ${tx('files-tab.shown', { visible: visible.length })}` : '' })}</p>}
+        ) : <p className="line-clamp-2 px-1 py-1 text-sm leading-5 text-muted">{entries === null ? tx('common.loading') : tx('files-tab.selectItemsZipCopy', { plural: plural(total, 'item'), value: filter ? ` ${tx('files-tab.shown', { visible: visible.length })}` : '' })}</p>}
         </div>
 
         <ErrorText>{error}</ErrorText>
