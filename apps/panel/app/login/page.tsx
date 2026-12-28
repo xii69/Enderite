@@ -1,7 +1,7 @@
 'use client';
 import { FormEvent, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Gem, KeyRound } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
 import { api, setCsrf } from '@/lib/api';
 import { passkeyError, passkeySignIn, passkeysPossible } from '@/lib/passkeys';
 import { Button } from '@/components/ui/button';
@@ -53,7 +53,7 @@ export default function LoginPage() {
     <main className="grid min-h-screen place-items-center px-4">
       <Card className="w-full max-w-sm p-7">
         <div className="mb-6 flex items-center gap-2.5">
-          <span className="grid h-9 w-9 place-items-center rounded-lg bg-accent/15 text-accent"><Gem size={18} aria-hidden /></span>
+          <img src="/icons/mark.svg" alt="" className="h-9 w-9" />
           <div>
             <h1 className="text-lg font-semibold leading-tight">Enderite</h1>
             <p className="text-xs text-muted">{t('login.subtitle')}</p>

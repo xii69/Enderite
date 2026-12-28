@@ -2,7 +2,7 @@
 import { InstallBanner } from '@/components/install-app';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Gem, LogOut } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import type { Category, Permission } from '@enderite/shared';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -123,7 +123,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
 function Brand() {
   return (
     <div className="flex items-center gap-2 px-2">
-      <span className="grid h-7 w-7 place-items-center rounded-md bg-accent/15 text-accent"><Gem size={15} aria-hidden /></span>
+      <img src="/icons/mark.svg" alt="" className="h-7 w-7" />
       <span className="font-semibold">Enderite</span>
     </div>
   );

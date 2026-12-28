@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/logo.svg" alt="" width="112">
+
 # Enderite
 
 **A friendly web panel for running Minecraft servers on your own machine.**
