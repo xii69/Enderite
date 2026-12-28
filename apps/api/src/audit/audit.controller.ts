@@ -1,6 +1,8 @@
 import { Controller, Get, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiCookieAuth, ApiTags } from '@nestjs/swagger';
+import type { Prisma } from '@prisma/client';
 import type { Response } from 'express';
+import { AccessService } from '../access/access.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthedRequest } from '../common/http';
 import { AuditService } from './audit.service';
@@ -13,11 +15,19 @@ const BATCH = 1000;
 @ApiCookieAuth() @ApiBearerAuth()
 @Controller('audit-logs')
 export class AuditController {
-  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService) {}
+  constructor(private readonly prisma: PrismaService, private readonly audit: AuditService, private readonly access: AccessService) {}
+
+  /** An administrator limited to some servers reads what happened to those, and what they did themselves. */
+  private async scope(req: AuthedRequest): Promise<Prisma.AuditLogWhereInput> {
+    const visible = await this.access.visibleServerIds(req.access!);
+    if (!visible) return {};
+    const tasks = await this.prisma.scheduledTask.findMany({ where: { serverId: { in: visible } }, select: { id: true } });
+    return { OR: [{ adminId: req.access!.adminId }, { targetType: 'server', targetId: { in: visible } }, { targetType: 'task', targetId: { in: tasks.map((t) => t.id) } }] };
+  }
 
   @Get()
-  async list(@Query() q: AuditListQuery) {
-    const where = auditWhere(q);
+  async list(@Query() q: AuditListQuery, @Req() req: AuthedRequest) {
+    const where = { AND: [auditWhere(q), await this.scope(req)] };
     const [items, total] = await Promise.all([
       this.prisma.auditLog.findMany({ where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (q.page - 1) * q.pageSize, take: q.pageSize, include: { admin: { select: { username: true } } } }),
       this.prisma.auditLog.count({ where }),
@@ -27,11 +37,12 @@ export class AuditController {
 
   /** Values for the filter drop-downs. */
   @Get('facets')
-  async facets() {
+  async facets(@Req() req: AuthedRequest) {
+    const scope = await this.scope(req);
     const [actions, admins, targetTypes] = await Promise.all([
-      this.prisma.auditLog.findMany({ distinct: ['action'], select: { action: true }, orderBy: { action: 'asc' }, take: 500 }),
-      this.prisma.admin.findMany({ select: { username: true }, orderBy: { username: 'asc' }, take: 500 }),
-      this.prisma.auditLog.findMany({ distinct: ['targetType'], where: { targetType: { not: null } }, select: { targetType: true }, orderBy: { targetType: 'asc' }, take: 100 }),
+      this.prisma.auditLog.findMany({ where: scope, distinct: ['action'], select: { action: true }, orderBy: { action: 'asc' }, take: 500 }),
+      this.prisma.admin.findMany({ ...(Object.keys(scope).length ? { where: { auditLogs: { some: scope } } } : {}), select: { username: true }, orderBy: { username: 'asc' }, take: 500 }),
+      this.prisma.auditLog.findMany({ distinct: ['targetType'], where: { AND: [scope, { targetType: { not: null } }] }, select: { targetType: true }, orderBy: { targetType: 'asc' }, take: 100 }),
     ]);
     return { actions: actions.map((a) => a.action), admins: admins.map((a) => a.username), targetTypes: targetTypes.map((t) => t.targetType as string) };
   }
@@ -39,7 +50,7 @@ export class AuditController {
   /** CSV of everything matching the filters (newest first, at most 50,000 rows). The export itself is audited. */
   @Get('export')
   async export(@Query() f: AuditFilter, @Req() req: AuthedRequest, @Res() res: Response) {
-    const where = auditWhere(f);
+    const where = { AND: [auditWhere(f), await this.scope(req)] };
     await this.audit.record({ adminId: req.auth!.adminId, action: 'audit.export', targetType: 'audit_log', ip: req.ip ?? null, metadata: JSON.parse(JSON.stringify(f)) });
     res.status(200);
     res.setHeader('content-type', 'text/csv; charset=utf-8');

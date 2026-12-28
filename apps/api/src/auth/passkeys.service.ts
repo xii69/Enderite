@@ -110,15 +110,14 @@ export class PasskeysService {
   async loginOptions(c: ClientInfo) {
     this.assertAvailable();
     const key = `passkey:options:${c.ip ?? 'unknown'}`;
-    await this.limiter.assertBelow(key, MAX_OPTIONS_PER_IP);
-    await this.limiter.hit(key, WINDOW_SEC);
+    await this.limiter.take([[key, MAX_OPTIONS_PER_IP]], WINDOW_SEC);
     return generateAuthenticationOptions({ rpID: this.rpId, challenge: this.newChallenge(null), userVerification: 'required' });
   }
 
   async login(response: Record<string, unknown>, c: ClientInfo) {
     this.assertAvailable();
     const ipKey = `login:ip:${c.ip ?? 'unknown'}`;
-    await this.limiter.assertBelow(ipKey, MAX_FAILS_PER_IP);
+    await this.limiter.take([[ipKey, MAX_FAILS_PER_IP]], WINDOW_SEC);
     const key = typeof response.id === 'string' ? await this.prisma.passkey.findUnique({ where: { credentialId: response.id }, include: { admin: true } }) : null;
     try {
       if (!key || key.rpId !== this.rpId) throw new Error('unknown passkey');
@@ -132,10 +131,10 @@ export class PasskeysService {
       if (key.admin.disabled) throw new ForbiddenException('disabled');
       await this.prisma.passkey.update({ where: { id: key.id }, data: { counter: BigInt(v.authenticationInfo.newCounter), lastUsedAt: new Date() } });
     } catch {
-      await this.limiter.hit(ipKey, WINDOW_SEC);
       await this.audit.record({ adminId: key?.adminId, action: 'auth.login', ip: c.ip, userAgent: c.userAgent, success: false, metadata: { mfa: 'passkey' } });
       throw new UnauthorizedException('This passkey was not accepted. Sign in with your password, or try again.');
     }
+    await this.limiter.release([ipKey]);
     const session = await this.auth.startSession(key.adminId, true, c);
     await this.audit.record({ adminId: key.adminId, action: 'auth.login', ip: c.ip, userAgent: c.userAgent, metadata: { mfa: 'passkey', passkey: key.name } });
     return { ...session, admin: key.admin };

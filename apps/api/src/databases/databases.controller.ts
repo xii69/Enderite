@@ -1,3 +1,4 @@
+import { AccessService } from '../access/access.service';
 import { BadRequestException, Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
@@ -27,7 +28,7 @@ class LogQuery { @IsOptional() @IsString() tail?: string }
 @ApiTags('databases') @ApiCookieAuth() @ApiBearerAuth()
 @Controller('databases')
 export class DatabasesController {
-  constructor(private readonly inst: InstancesService, private readonly sql: SqlService, private readonly tasks: DbTasksService) {}
+  constructor(private readonly inst: InstancesService, private readonly sql: SqlService, private readonly tasks: DbTasksService, private readonly access: AccessService) {}
 
   private chk(id: string) { return this.inst.row(id, 'MARIADB'); }
 
@@ -43,7 +44,7 @@ export class DatabasesController {
   @Post(':id/power') @HttpCode(200) power(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PowerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.power(id, 'MARIADB', dto.action, a.adminId, req.ip ?? null); }
   @Get(':id/logs') logs(@Param('id', ParseUUIDPipe) id: string, @Query() q: LogQuery) { return this.inst.logs(id, 'MARIADB', Number(q.tail) || 200); }
   @Get(':id/connection') @ApiOperation({ summary: 'How servers reach it: address, port, shared network and the servers already on it.' })
-  connection(@Param('id', ParseUUIDPipe) id: string) { return this.inst.connection(id, 'MARIADB'); }
+  async connection(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) { return this.inst.connection(id, 'MARIADB', await this.access.visibleServerIds(req.access!)); }
   @Get(':id/admin-credentials') @ApiOperation({ summary: 'Administrator login of a managed instance (audited).' })
   adminCredentials(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.adminCredentials(id, 'MARIADB', a.adminId, req.ip ?? null); }
   @Delete(':id') @HttpCode(204) @ApiOperation({ summary: 'Remove an instance. Managed: the container goes; ?purge=true also deletes its data. Needs ?confirm=<name>.' })

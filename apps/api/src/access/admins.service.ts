@@ -82,6 +82,7 @@ export class AdminsService {
     if (!target) throw new NotFoundException('Administrator not found');
     if (target.isOwner && !actor.isOwner) throw new ForbiddenException('Only the owner can change the owner account');
     await this.assertManageable(actor, target);
+    if (d.newPassword && id === actor.adminId) throw new BadRequestException('Change your own password in Settings, under Security: it asks for the current one');
     if (d.permissions && d.roleId) throw new BadRequestException('Give either a role or permissions');
     if (target.isOwner && (d.permissions || d.roleId !== undefined || d.allServers !== undefined || d.serverIds || d.disabled)) throw new BadRequestException('The owner always has every permission and cannot be restricted or disabled');
     if (id === actor.adminId && !actor.isOwner && (d.permissions || d.roleId !== undefined || d.allServers !== undefined || d.serverIds || d.disabled !== undefined)) throw new ForbiddenException('You cannot change your own permissions');
@@ -106,8 +107,8 @@ export class AdminsService {
     if (d.disabled || d.newPassword) {
       await this.prisma.session.updateMany({ where: { adminId: id, revokedAt: null }, data: { revokedAt: new Date() } });
       // A password is reset by someone else when the account may be in the wrong hands: its API tokens and passkeys go too.
-      if (d.newPassword && id !== actor.adminId) await this.prisma.apiToken.updateMany({ where: { adminId: id, revokedAt: null }, data: { revokedAt: new Date() } });
-      if (d.newPassword && id !== actor.adminId) await this.prisma.passkey.deleteMany({ where: { adminId: id } });
+      if (d.newPassword) await this.prisma.apiToken.updateMany({ where: { adminId: id, revokedAt: null }, data: { revokedAt: new Date() } });
+      if (d.newPassword) await this.prisma.passkey.deleteMany({ where: { adminId: id } });
     }
     await this.audit.record({ adminId: actor.adminId, action: 'admin.update', targetType: 'admin', targetId: id, ip, metadata: { permissions, roleId: d.roleId, allServers: d.allServers, servers: d.serverIds?.length, disabled: d.disabled, passwordReset: !!d.newPassword } });
     return dto(row);

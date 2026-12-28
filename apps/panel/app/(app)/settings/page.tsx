@@ -27,12 +27,17 @@ function Section({ title, desc, children }: { title: string; desc?: string; chil
   return <Card><h2 className="font-medium">{title}</h2>{desc && <p className="mb-4 mt-0.5 text-sm text-muted">{desc}</p>}{children}</Card>;
 }
 
-function PasswordForm() {
+function PasswordForm({ onPasskeysRemoved }: { onPasskeysRemoved: () => void }) {
   const { t } = useT();
+  const [removePasskeys, setRemovePasskeys] = useState(false), [revokeKeys, setRevokeKeys] = useState(false);
   const [cur, setCur] = useState(''), [next, setNext] = useState(''), [msg, setMsg] = useState(''), [err, setErr] = useState('');
   async function submit(e: FormEvent) {
     e.preventDefault(); setErr(''); setMsg('');
-    try { await api('POST', '/auth/password', { currentPassword: cur, newPassword: next }); setMsg(t('settings-page.passwordChangedOtherSessions')); setCur(''); setNext(''); }
+    try {
+      await api('POST', '/auth/password', { currentPassword: cur, newPassword: next, removePasskeys, revokeKeys }); setMsg(t('settings-page.passwordChangedOtherSessions')); setCur(''); setNext('');
+      if (removePasskeys) onPasskeysRemoved();
+      setRemovePasskeys(false); setRevokeKeys(false);
+    }
     catch (x) { setErr((x as Error).message); }
   }
   return (
@@ -40,6 +45,8 @@ function PasswordForm() {
       <form onSubmit={submit} className="grid max-w-md gap-3">
         <div><Label htmlFor="cp">{t('settings-page.currentPassword')}</Label><Input id="cp" type="password" autoComplete="current-password" required value={cur} onChange={(e) => setCur(e.target.value)} /></div>
         <div><Label htmlFor="np">{t('settings-page.newPassword')}</Label><Input id="np" type="password" autoComplete="new-password" minLength={12} required value={next} onChange={(e) => setNext(e.target.value)} /></div>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={removePasskeys} onChange={(e) => setRemovePasskeys(e.target.checked)} />{t('settings-page.alsoRemovePasskeys')}</label>
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={revokeKeys} onChange={(e) => setRevokeKeys(e.target.checked)} />{t('settings-page.alsoRevokeKeys')}</label>
         <ErrorText>{err}</ErrorText>{msg && <p role="status" className="text-sm text-ok">{msg}</p>}
         <div><Button type="submit">{t('settings-page.changePassword')}</Button></div>
       </form>
@@ -152,6 +159,7 @@ const TABS = ['appearance', 'security', 'tokens', 'backups', 'updates'] as const
 type Tab = (typeof TABS)[number];
 
 export default function SettingsPage() {
+  const [passkeysRound, setPasskeysRound] = useState(0);
   const { can, me } = useAuth();
   const { t } = useT();
   const url = useUrlParams();
@@ -168,7 +176,7 @@ export default function SettingsPage() {
           onSelect={(k) => { if (k !== tab) url.only({ tab: k === 'appearance' ? null : k }); }} />
         <div className="mt-6 min-w-0 flex-1 md:mt-0">
           {tab === 'appearance' && <div className={columns}><div className={column}><AppearanceCard />{me?.isOwner && <SiteAppearanceCard />}</div><div className={column}><CategoryIconsCard /><InstallAppCard /></div></div>}
-          {tab === 'security' && <div className={columns}><div className={column}><PasswordForm /><TotpSection /><PasskeysCard />{me?.isOwner && <IpPolicyCard />}</div><div className={column}><SessionsSection /><LoginHistorySection /></div></div>}
+          {tab === 'security' && <div className={columns}><div className={column}><PasswordForm onPasskeysRemoved={() => setPasskeysRound((n) => n + 1)} /><TotpSection /><PasskeysCard key={passkeysRound} />{me?.isOwner && <IpPolicyCard />}</div><div className={column}><SessionsSection /><LoginHistorySection /></div></div>}
           {tab === 'tokens' && <TokensCard />}
           {tab === 'backups' && <Destinations />}
           {tab === 'updates' && <UpdatesCard />}

@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { AccessService } from '../access/access.service';
 import { AuthContext, AuthedRequest, CurrentAuth } from '../common/http';
 import { AddPortDto, CheckPortQuery, CreateNetworkDto, NodeQuery, SetServerNetworksDto, UpdatePortDto } from './networking.dto';
 import { NetworkingService } from './networking.service';
@@ -7,7 +8,9 @@ import { NetworkingService } from './networking.service';
 @ApiTags('networking') @ApiCookieAuth() @ApiBearerAuth()
 @Controller()
 export class NetworkingController {
-  constructor(private readonly net: NetworkingService) {}
+  constructor(private readonly net: NetworkingService, private readonly access: AccessService) {}
+
+  private visible(req: AuthedRequest) { return this.access.visibleServerIds(req.access!); }
 
   // ── port manager ──
   @Get('servers/:id/ports') @ApiOperation({ summary: 'Ports declared by a server (primary + additional).' })
@@ -26,19 +29,19 @@ export class NetworkingController {
   removePort(@Param('id', ParseUUIDPipe) id: string, @Param('portId', ParseUUIDPipe) portId: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.net.removePort(id, portId, a.adminId, req.ip ?? null); }
 
   @Get('ports') @ApiOperation({ summary: 'Port manager overview: every allocation on a node with its owner.' })
-  nodePorts(@Query() q: NodeQuery) { return this.net.nodePorts(q.nodeId ?? ''); }
+  async nodePorts(@Query() q: NodeQuery, @Req() req: AuthedRequest) { return this.net.nodePorts(q.nodeId ?? '', await this.visible(req)); }
 
   @Get('ports/check') @ApiOperation({ summary: 'Is a host port free on a node? Checks Enderite allocations and the host itself.' })
-  check(@Query() q: CheckPortQuery) { return this.net.checkPort(q.nodeId, q.port, q.protocol ?? 'TCP', q.bindIp); }
+  async check(@Query() q: CheckPortQuery, @Req() req: AuthedRequest) { return this.net.checkPort(q.nodeId, q.port, q.protocol ?? 'TCP', q.bindIp, await this.visible(req)); }
 
   // ── docker networks ──
-  @Get('networks') list(@Query() q: NodeQuery) { return this.net.listNetworks(q.nodeId); }
+  @Get('networks') async list(@Query() q: NodeQuery, @Req() req: AuthedRequest) { return this.net.listNetworks(q.nodeId, await this.visible(req)); }
   @Post('networks') @ApiOperation({ summary: 'Create a user-defined Docker bridge network on a node.' })
   create(@Body() dto: CreateNetworkDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.net.createNetwork(dto, a.adminId, req.ip ?? null); }
   @Delete('networks/:id') @HttpCode(204) @ApiOperation({ summary: 'Delete a network that has no member servers.' })
-  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { await this.net.deleteNetwork(id, a.adminId, req.ip ?? null); }
+  async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { await this.net.deleteNetwork(id, a.adminId, req.ip ?? null, await this.visible(req)); }
 
-  @Get('servers/:id/networks') serverNetworks(@Param('id', ParseUUIDPipe) id: string) { return this.net.serverNetworks(id); }
+  @Get('servers/:id/networks') async serverNetworks(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) { return this.net.serverNetworks(id, await this.visible(req)); }
   @Put('servers/:id/networks') @ApiOperation({ summary: 'Replace the networks a server joins (with DNS aliases). The server must be stopped.' })
-  setNetworks(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetServerNetworksDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.net.setServerNetworks(id, dto.networks, a.adminId, req.ip ?? null); }
+  async setNetworks(@Param('id', ParseUUIDPipe) id: string, @Body() dto: SetServerNetworksDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.net.setServerNetworks(id, dto.networks, a.adminId, req.ip ?? null, await this.visible(req)); }
 }

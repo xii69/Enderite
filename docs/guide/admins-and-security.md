@@ -23,7 +23,11 @@ on **all servers** or only on servers you choose (**Admins** in the sidebar).
 | `updates.manage`, `audit.view`, `admins.manage` | Updates, audit log, administrators |
 
 Rules that protect you: you cannot grant what you do not hold, cannot edit yourself or the owner, and cannot remove the last owner.
-Disabling an account signs it out at once. The panel hides what you cannot use, but it is the server that enforces it.
+Disabling an account signs it out at once. Your own password is changed only under Settings → Security, where the current one is asked for.
+
+An administrator limited to some servers sees only those on the Health, Networks and database pages, reads in the audit log only what happened to those servers and what they did themselves, and cannot add a server to a network that holds a server they have no access to.
+
+The panel hides what you cannot use, but it is the server that enforces it.
 
 ### Roles
 A role is a named set of permissions, such as "Helper" or "Builder". Make one under **Admins → Roles** and choose it when you create or edit an administrator. When you change a role, everybody who has it changes at once. When you delete one, they keep the permissions they have at that moment. Which servers somebody may use is still set for each person, not in the role.
@@ -33,9 +37,9 @@ You can only make, change, give or delete a role whose permissions you all have 
 ## Protect your account
 - Turn on **2FA** in Settings → Security and store the recovery codes.
 - Add a **passkey** in Settings → Security to sign in with your fingerprint, face, device PIN or a security key instead of the password and 2FA code. Your password keeps working. Passkeys need the panel to be opened by a **domain name over HTTPS** with a certificate the browser trusts; browsers do not offer them for an IP address. A passkey belongs to the domain it was made on, so after a change of domain you add a new one.
-- Sessions (Settings → Security) can be listed and revoked. Changing your password signs out your other sessions.
+- Sessions (Settings → Security) can be listed and revoked. Changing your password signs out your other sessions. Passkeys and API tokens do not depend on the password: tick the boxes under the form to remove them too, for example if you think somebody else used your account.
 - **API tokens** (Settings → API tokens) are for scripts and other programs. They are shown once and can be revoked. Give each one only what it needs: read-only, chosen permissions, chosen servers, chosen IP addresses, an end date. No token can create other tokens or change administrators. See [Using the API](api.md).
-- Repeated wrong passwords lock an account for a while.
+- Repeated wrong passwords are refused for a while. Somebody else's attempts do not lock you out at an address you have signed in from before; from a new address you may have to wait fifteen minutes, or use a passkey.
 
 ## Sessions and sign-in history
 **Settings → Security → Active sessions** lists every browser signed in to your account, with its address and when it was last used; **Sign out all other browsers** ends all but this one. **Sign-in history** shows the last 50 attempts on your account, including passkeys, wrong passwords and wrong 2FA codes. If you see an attempt you do not recognise, change your password.

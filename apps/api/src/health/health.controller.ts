@@ -1,6 +1,7 @@
-import { Controller, Get, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { Controller, Get, Logger, Req, ServiceUnavailableException } from '@nestjs/common';
 import { ApiBearerAuth, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Public } from '../common/http';
+import { AccessService } from '../access/access.service';
+import { AuthedRequest, Public } from '../common/http';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { readFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ export const API_VERSION: string = (JSON.parse(readFileSync(join(__dirname, '..'
 @Controller('health')
 export class HealthController {
   private readonly log = new Logger(HealthController.name);
-  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, private readonly panel: PanelHealthService) {}
+  constructor(private readonly prisma: PrismaService, private readonly redis: RedisService, private readonly panel: PanelHealthService, private readonly access: AccessService) {}
 
   @Public() @Get()
   async health() {
@@ -29,5 +30,5 @@ export class HealthController {
 
   /** The detailed report for administrators: nodes, disks, backups and certificates. (The public route above only says whether the panel itself is up.) */
   @Get('panel') @ApiCookieAuth() @ApiBearerAuth() @ApiOperation({ summary: 'Things worth a look: offline or outdated nodes, full disks, failing backups, certificates about to expire' })
-  report() { return this.panel.report(); }
+  async report(@Req() req: AuthedRequest) { return this.panel.report(await this.access.visibleServerIds(req.access!)); }
 }

@@ -36,7 +36,7 @@ A feature needs a newer daemon on that node. Update the node's daemon: [Updating
 - The address you type must match the one Enderite was installed with (`PANEL_ORIGIN`). Opening it by another name or IP is rejected. Re-run the installer with the right `--host` or `--public-url`.
 - Behind your own proxy, make sure it forwards `/api/`, passes `X-Forwarded-Proto` and serves HTTPS: [Reverse proxy](reverse-proxy.md).
 - Your sign-in ends after seven days, or when someone revokes it. A "session expired" notice means you only need to sign in again.
-- After several wrong passwords an account is locked for a while. Wait fifteen minutes.
+- After several wrong passwords, attempts are refused for a while. Wait fifteen minutes, or sign in with a passkey. Wrong passwords typed by others only affect addresses you have never signed in from.
 
 ### I changed the address or domain and now nobody can sign in
 Enderite accepts sign-ins only from the exact address it was installed with. Re-run the installer with the new `--host` or `--public-url` (or `--domain`): [Changing things later](changing-things.md#change-how-the-panel-is-reached).

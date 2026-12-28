@@ -1,3 +1,4 @@
+import { AccessService } from '../../access/access.service';
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
@@ -22,7 +23,7 @@ void BackupNowDto; void ConfirmDto;
 @ApiTags('redis') @ApiCookieAuth() @ApiBearerAuth()
 @Controller('redis')
 export class RedisController {
-  constructor(private readonly inst: InstancesService, private readonly data: RedisDataService, private readonly tasks: DbTasksService) {}
+  constructor(private readonly inst: InstancesService, private readonly data: RedisDataService, private readonly tasks: DbTasksService, private readonly access: AccessService) {}
   private chk(id: string) { return this.inst.row(id, 'REDIS'); }
 
   // ── instances ──
@@ -33,7 +34,7 @@ export class RedisController {
   @Patch(':id') update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateInstanceDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.update(id, 'REDIS', dto, a.adminId, req.ip ?? null); }
   @Post(':id/power') @HttpCode(200) power(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PowerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.power(id, 'REDIS', dto.action, a.adminId, req.ip ?? null); }
   @Get(':id/logs') logs(@Param('id', ParseUUIDPipe) id: string, @Query() q: LogQuery) { return this.inst.logs(id, 'REDIS', Number(q.tail) || 200); }
-  @Get(':id/connection') connection(@Param('id', ParseUUIDPipe) id: string) { return this.inst.connection(id, 'REDIS'); }
+  @Get(':id/connection') async connection(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) { return this.inst.connection(id, 'REDIS', await this.access.visibleServerIds(req.access!)); }
   @Get(':id/admin-credentials') adminCredentials(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.adminCredentials(id, 'REDIS', a.adminId, req.ip ?? null); }
   @Delete(':id') @HttpCode(204) async remove(@Param('id', ParseUUIDPipe) id: string, @Query() q: PurgeQuery, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) {
     await this.inst.remove(id, 'REDIS', !!q.purge, q.confirm, a.adminId, req.ip ?? null);

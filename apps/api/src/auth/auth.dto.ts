@@ -20,6 +20,8 @@ export class DisableTotpDto {
 export class ChangePasswordDto {
   @ApiProperty() @IsString() @Length(1, 256) currentPassword: string;
   @ApiProperty({ minLength: 12 }) @IsString() @MinLength(12) @MaxLength(256) newPassword: string;
+  @ApiPropertyOptional({ default: false, description: 'Also remove all your passkeys' }) @IsOptional() @IsBoolean() removePasskeys?: boolean;
+  @ApiPropertyOptional({ default: false, description: 'Also revoke all your API keys' }) @IsOptional() @IsBoolean() revokeKeys?: boolean;
 }
 export class CreateTokenDto {
   @ApiProperty() @IsString() @Length(1, 64) name: string;

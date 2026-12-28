@@ -1,5 +1,5 @@
 import { bindingsOverlap } from '../servers/ports';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { isIPv4 } from 'node:net';
@@ -57,22 +57,26 @@ export class NetworkingService {
   }
 
   /** Every allocation on a node, with its owner: the port manager overview. */
-  async nodePorts(nodeId: string) {
+  /** `visible` here and below: the servers the caller may see (null: all). Others are not named. */
+  async nodePorts(nodeId: string, visible: string[] | null) {
     const node = await this.prisma.node.findUnique({ where: { id: nodeId } });
     if (!node) throw new NotFoundException('Node not found');
     const rows = await this.prisma.portAllocation.findMany({ where: { nodeId }, include: { server: { select: { id: true, name: true, state: true } } }, orderBy: [{ hostPort: 'asc' }, { containerPort: 'asc' }] });
-    return { rangeStart: node.portRangeStart, rangeEnd: node.portRangeEnd, ports: rows.map((r) => ({ ...portDto(r, node.fqdn), server: r.server })) };
+    return { rangeStart: node.portRangeStart, rangeEnd: node.portRangeEnd, ports: rows.map((r) => (!visible || !r.serverId || visible.includes(r.serverId) ? { ...portDto(r, node.fqdn), server: r.server } : { ...portDto(r, node.fqdn), label: null, server: null })) };
   }
 
   /** Is host (ip,port,protocol) free on the node? Checks Enderite's allocations first, then the host itself via the daemon. */
-  async checkPort(nodeId: string, port: number, protocol: 'TCP' | 'UDP', bindIp?: string) {
+  async checkPort(nodeId: string, port: number, protocol: 'TCP' | 'UDP', bindIp: string | undefined, visible: string[] | null) {
     const node = await this.prisma.node.findUnique({ where: { id: nodeId } });
     if (!node) throw new NotFoundException('Node not found');
     const ip = bindIp ?? node.defaultBindIp;
     if (bindIp && !isIPv4(bindIp) && bindIp !== '::') throw new BadRequestException('bindIp must be an IP address');
     const rows = await this.prisma.portAllocation.findMany({ where: { nodeId, protocol, hostPort: port }, include: { server: { select: { id: true, name: true } } } });
     const owner = rows.find((r) => bindingsOverlap(r.bindIp, ip));
-    if (owner) return { available: false, reason: `Allocated to ${owner.server?.name ?? 'another server'}`, allocatedTo: owner.server ?? null };
+    if (owner) {
+      const server = !visible || !owner.serverId || visible.includes(owner.serverId) ? owner.server : null;
+      return { available: false, reason: `Allocated to ${server?.name ?? 'another server'}`, allocatedTo: server };
+    }
     await this.nodes.assertProtocol(node);
     const r = await this.nodes.client(node).request<{ available: boolean; reason?: string }>('POST', '/v1/ports/check', { hostIp: ip, port, protocol: protocol.toLowerCase() }).catch((e) => { throw mapDaemonError(e); });
     return { available: r.available, reason: r.reason ?? null, allocatedTo: null };
@@ -149,9 +153,9 @@ export class NetworkingService {
   }
 
   // ───────────── networks ─────────────
-  async listNetworks(nodeId?: string) {
+  async listNetworks(nodeId?: string, visible: string[] | null = null) {
     const rows = await this.prisma.dockerNetwork.findMany({ where: nodeId ? { nodeId } : {}, include: { node: { select: { name: true } }, members: { include: { server: { select: { id: true, name: true, state: true } } } } }, orderBy: [{ nodeId: 'asc' }, { name: 'asc' }] });
-    return rows.map((n) => this.netDto(n));
+    return rows.map((n) => this.netDto(visible ? { ...n, members: n.members.filter((m) => visible.includes(m.serverId)) } : n));
   }
 
   private netDto(n: Prisma.DockerNetworkGetPayload<{ include: { node: { select: { name: true } }; members: { include: { server: { select: { id: true; name: true; state: true } } } } } }>) {
@@ -181,29 +185,46 @@ export class NetworkingService {
     return (await this.listNetworks(node.id)).find((n) => n.id === id)!;
   }
 
-  async deleteNetwork(id: string, adminId: string, ip: string | null) {
+  async deleteNetwork(id: string, adminId: string, ip: string | null, visible: string[] | null) {
     const n = await this.prisma.dockerNetwork.findUnique({ where: { id }, include: { node: true, members: { include: { server: { select: { name: true } } } } } });
     if (!n) throw new NotFoundException('Network not found');
-    if (n.members.length) throw new ConflictException(`Detach these servers first: ${n.members.map((m) => m.server.name).join(', ')}`);
+    if (n.members.length) throw new ConflictException(`Detach these servers first: ${n.members.map((m) => (!visible || visible.includes(m.serverId) ? m.server.name : 'a server you cannot see')).join(', ')}`);
     await this.nodes.assertProtocol(n.node);
     await this.nodes.client(n.node).request('DELETE', `/v1/networks/${id}`, undefined, { timeoutMs: 30_000 }).catch((e) => { throw mapDaemonError(e); });
     await this.prisma.dockerNetwork.delete({ where: { id } });
     await this.audit.record({ adminId, action: 'network.delete', targetType: 'network', targetId: id, ip, metadata: { name: n.name } });
   }
 
-  async serverNetworks(serverId: string) {
+  /** Networks that hold a server the caller may not see: joining one would reach that server. */
+  private async closedNetworks(networkIds: string[], visible: string[] | null): Promise<Set<string>> {
+    if (!visible) return new Set();
+    const rows = await this.prisma.serverNetwork.findMany({ where: { networkId: { in: networkIds }, serverId: { notIn: visible } }, select: { networkId: true } });
+    return new Set(rows.map((r) => r.networkId));
+  }
+
+  async serverNetworks(serverId: string, visible: string[] | null) {
     const s = await this.servers.getFull(serverId);
     const memberships = await this.prisma.serverNetwork.findMany({ where: { serverId }, include: { network: true } });
     const primary = s.ports.find((p) => p.isPrimary);
+    const onNode = await this.prisma.dockerNetwork.findMany({ where: { nodeId: s.nodeId }, orderBy: { name: 'asc' } });
+    const closed = await this.closedNetworks(onNode.map((n) => n.id), visible);
+    const joined = new Set(memberships.map((m) => m.networkId));
     return {
       containerName: `enderite-${serverId}`, primaryContainerPort: primary?.containerPort ?? null,
       networks: memberships.map((m) => ({ networkId: m.networkId, name: m.network.name, kind: m.network.kind, internal: m.network.internal, aliases: m.aliases, dnsNames: [`enderite-${serverId}`, ...m.aliases] })),
-      available: (await this.prisma.dockerNetwork.findMany({ where: { nodeId: s.nodeId }, orderBy: { name: 'asc' } })).map((n) => ({ id: n.id, name: n.name, kind: n.kind, internal: n.internal })),
+      available: onNode.filter((n) => joined.has(n.id) || !closed.has(n.id)).map((n) => ({ id: n.id, name: n.name, kind: n.kind, internal: n.internal })),
     };
   }
 
   /** Replaces the server's network memberships. The server must be stopped; the container is recreated with them. */
-  async setServerNetworks(serverId: string, input: { networkId: string; aliases?: string[] }[], adminId: string, ip: string | null) {
+  async setServerNetworks(serverId: string, input: { networkId: string; aliases?: string[] }[], adminId: string, ip: string | null, visible: string[] | null) {
+    // before anything else: what the caller may not reach
+    const joined = new Set((await this.prisma.serverNetwork.findMany({ where: { serverId }, select: { networkId: true } })).map((m) => m.networkId));
+    const [closed] = await this.closedNetworks(input.map((n) => n.networkId).filter((id) => !joined.has(id)), visible);
+    if (closed) {
+      const { name } = await this.prisma.dockerNetwork.findUniqueOrThrow({ where: { id: closed }, select: { name: true } });
+      throw new ForbiddenException(`The network ${name} has servers you do not have access to, so you cannot add a server to it. Ask an administrator who can reach all of them.`);
+    }
     const s = await this.stoppedServer(serverId);
     const ids = new Set<string>();
     for (const n of input) { if (ids.has(n.networkId)) throw new BadRequestException('Duplicate network'); ids.add(n.networkId); }
@@ -223,6 +244,6 @@ export class NetworkingService {
       if (input.length) await tx.serverNetwork.createMany({ data: input.map((n) => ({ serverId, networkId: n.networkId, aliases: n.aliases ?? [] })) });
     });
     await this.audit.record({ adminId, action: 'server.networks', targetType: 'server', targetId: serverId, ip, metadata: { networks: nets.map((n) => n.name) } });
-    return this.serverNetworks(serverId);
+    return this.serverNetworks(serverId, visible);
   }
 }

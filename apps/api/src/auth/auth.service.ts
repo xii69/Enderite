@@ -10,12 +10,14 @@ import { AccessService } from '../access/access.service';
 import { cleanEntries } from '../access/ip-policy';
 import type { CreateTokenDto } from './auth.dto';
 import { AuditService } from '../audit/audit.service';
-import { RateLimitService } from './rate-limit.service';
+import { Limit, RateLimitService } from './rate-limit.service';
 import { ENV, Env } from '../config/env';
 
 const LOGIN_WINDOW_SEC = 15 * 60;
 const MAX_PER_IP = 20;
 const MAX_PER_USER = 5;
+/** For one user name, from all addresses that have never signed in to it together. */
+const MAX_PER_USER_STRANGERS = 10;
 const LOCK_AFTER = 10;
 const LOCK_MINUTES = 15;
 const ISSUER = 'Enderite';
@@ -51,32 +53,43 @@ export class AuthService {
     return this.crypto.hmacHex(csrfSecret, 'enderite-csrf-v1');
   }
 
-  async login(username: string, password: string, c: ClientInfo) {
-    const ipKey = `login:ip:${c.ip ?? 'unknown'}`;
-    const userKey = `login:user:${username.toLowerCase()}`;
-    await this.limiter.assertBelow(ipKey, MAX_PER_IP);
-    await this.limiter.assertBelow(userKey, MAX_PER_USER);
+  /** True when somebody has fully signed in to this account from this address before. */
+  private async knownAddress(adminId: string, ip: string | null): Promise<boolean> {
+    return !!ip && (await this.prisma.session.count({ where: { adminId, ip, mfaVerified: true } })) > 0;
+  }
 
-    const admin = await this.prisma.admin.findUnique({ where: { username: username.toLowerCase() } });
-    const locked = admin?.lockedUntil && admin.lockedUntil > new Date();
+  /**
+   * Wrong passwords from strangers must not keep the account's owner out: the limit on the user name alone, and the lock on
+   * the account, only apply to addresses that have never signed in to it.
+   */
+  async login(username: string, password: string, c: ClientInfo) {
+    const name = username.toLowerCase();
+    const ipKey = `login:ip:${c.ip ?? 'unknown'}`;
+    const userKey = `login:user:${name} ${c.ip ?? 'unknown'}`;
+    const strangersKey = `login:name:${name}`;
+
+    const admin = await this.prisma.admin.findUnique({ where: { username: name } });
+    const known = admin ? await this.knownAddress(admin.id, c.ip) : false;
+    const limits: Limit[] = [[ipKey, MAX_PER_IP], [userKey, MAX_PER_USER]];
+    if (!known) limits.push([strangersKey, MAX_PER_USER_STRANGERS]);
+    await this.limiter.take(limits, LOGIN_WINDOW_SEC);
+
+    const locked = !known && !!admin?.lockedUntil && admin.lockedUntil > new Date();
     const ok = await argon2.verify(admin?.passwordHash ?? (await this.dummyHash), password).catch(() => false);
 
     if (!admin || !ok || locked || admin.disabled) {
-      await this.limiter.hit(ipKey, LOGIN_WINDOW_SEC);
-      await this.limiter.hit(userKey, LOGIN_WINDOW_SEC);
       if (admin && !ok) {
-        const failed = admin.failedLogins + 1;
-        await this.prisma.admin.update({
-          where: { id: admin.id },
-          data: failed >= LOCK_AFTER ? { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } : { failedLogins: failed },
-        });
+        // added up by the database, so that attempts made at the same moment are all counted
+        const { failedLogins } = await this.prisma.admin.update({ where: { id: admin.id }, data: { failedLogins: { increment: 1 } }, select: { failedLogins: true } });
+        if (failedLogins >= LOCK_AFTER) await this.prisma.admin.update({ where: { id: admin.id }, data: { failedLogins: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) } });
       }
-      await this.audit.record({ adminId: admin?.id, action: 'auth.login', ip: c.ip, userAgent: c.userAgent, success: false, metadata: { username, locked: !!locked } });
+      await this.audit.record({ adminId: admin?.id, action: 'auth.login', ip: c.ip, userAgent: c.userAgent, success: false, metadata: { username, locked } });
       throw new UnauthorizedException('Invalid username or password');
     }
 
-    await this.prisma.admin.update({ where: { id: admin.id }, data: { failedLogins: 0, lockedUntil: null } });
+    if (!known) await this.prisma.admin.update({ where: { id: admin.id }, data: { failedLogins: 0, lockedUntil: null } });
     await this.limiter.reset(userKey);
+    await this.limiter.release(known ? [ipKey] : [ipKey, strangersKey]);
     const mfaVerified = !admin.totpEnabled;
     const session = await this.startSession(admin.id, mfaVerified, c);
     if (mfaVerified) await this.audit.record({ adminId: admin.id, action: 'auth.login', ip: c.ip, userAgent: c.userAgent });
@@ -105,22 +118,21 @@ export class AuthService {
 
   async completeTotp(sessionId: string, adminId: string, dto: { code?: string; recoveryCode?: string }, c: ClientInfo) {
     const key = `totp:${adminId}`;
-    await this.limiter.assertBelow(key, MAX_PER_USER);
     const admin = await this.prisma.admin.findUniqueOrThrow({ where: { id: adminId } });
     if (!admin.totpEnabled || !admin.totpSecretEnc) throw new BadRequestException('2FA is not enabled');
+
+    if (!dto.code && !dto.recoveryCode) throw new BadRequestException('Provide `code` or `recoveryCode`');
+    await this.limiter.take([[key, MAX_PER_USER]], LOGIN_WINDOW_SEC);
 
     let valid = false;
     if (dto.code) {
       valid = totpCheck(dto.code, this.crypto.decrypt(admin.totpSecretEnc)) && (await this.claimTotpStep(adminId));
-    } else if (dto.recoveryCode) {
-      const h = this.crypto.sha256(dto.recoveryCode.trim().toLowerCase());
+    } else {
+      const h = this.crypto.sha256(dto.recoveryCode!.trim().toLowerCase());
       // removed and checked in one statement, so two requests racing with the same code cannot both succeed
       valid = (await this.prisma.$executeRaw`UPDATE "Admin" SET "recoveryCodes" = array_remove("recoveryCodes", ${h}) WHERE "id" = ${adminId} AND ${h} = ANY("recoveryCodes")`) === 1;
-    } else {
-      throw new BadRequestException('Provide `code` or `recoveryCode`');
     }
     if (!valid) {
-      await this.limiter.hit(key, LOGIN_WINDOW_SEC);
       await this.audit.record({ adminId, action: 'auth.totp', ip: c.ip, userAgent: c.userAgent, success: false });
       throw new UnauthorizedException('Invalid verification code');
     }
@@ -144,23 +156,25 @@ export class AuthService {
   /** Asks for the password once more before something sensitive. Wrong ones are counted and written down under `action`. */
   async assertPassword(adminId: string, password: string, action: string, c: ClientInfo) {
     const key = `pw:${adminId}`;
-    await this.limiter.assertBelow(key, MAX_PER_USER);
+    await this.limiter.take([[key, MAX_PER_USER]], LOGIN_WINDOW_SEC);
     const admin = await this.prisma.admin.findUniqueOrThrow({ where: { id: adminId } });
     if (!(await argon2.verify(admin.passwordHash, password).catch(() => false))) {
-      await this.limiter.hit(key, LOGIN_WINDOW_SEC);
       await this.audit.record({ adminId, action, ip: c.ip, success: false });
       throw new ForbiddenException('Current password is incorrect');
     }
     await this.limiter.reset(key);
   }
 
-  async changePassword(adminId: string, current: string, next: string, keepSessionId: string | undefined, c: ClientInfo) {
+  async changePassword(adminId: string, current: string, next: string, keepSessionId: string | undefined, c: ClientInfo, also: { removePasskeys?: boolean; revokeKeys?: boolean } = {}) {
     await this.assertPassword(adminId, current, 'auth.password_change', c);
     this.assertPasswordPolicy(next);
     await this.prisma.admin.update({ where: { id: adminId }, data: { passwordHash: await this.hashPassword(next) } });
     // Revoke every other session.
     await this.prisma.session.updateMany({ where: { adminId, revokedAt: null, id: { not: keepSessionId } }, data: { revokedAt: new Date() } });
-    await this.audit.record({ adminId, action: 'auth.password_change', ip: c.ip, userAgent: c.userAgent });
+    // Passkeys and API keys do not depend on the password, so they go only when asked: scripts may rely on the keys.
+    const passkeys = also.removePasskeys ? (await this.prisma.passkey.deleteMany({ where: { adminId } })).count : 0;
+    const keys = also.revokeKeys ? (await this.prisma.apiToken.updateMany({ where: { adminId, revokedAt: null }, data: { revokedAt: new Date() } })).count : 0;
+    await this.audit.record({ adminId, action: 'auth.password_change', ip: c.ip, userAgent: c.userAgent, ...(also.removePasskeys || also.revokeKeys ? { metadata: { passkeysRemoved: passkeys, keysRevoked: keys } } : {}) });
   }
 
   // ─── TOTP management ───
@@ -191,14 +205,14 @@ export class AuthService {
     const admin = await this.prisma.admin.findUniqueOrThrow({ where: { id: adminId } });
     if (!admin.totpEnabled || !admin.totpSecretEnc) throw new BadRequestException('2FA is not enabled');
     const key = `totp-off:${adminId}`;
-    await this.limiter.assertBelow(key, MAX_PER_USER);
+    await this.limiter.take([[key, MAX_PER_USER]], LOGIN_WINDOW_SEC);
     const okPw = await argon2.verify(admin.passwordHash, password).catch(() => false);
     const okCode = totpCheck(code, this.crypto.decrypt(admin.totpSecretEnc));
     if (!okPw || !okCode) {
-      await this.limiter.hit(key, LOGIN_WINDOW_SEC);
       await this.audit.record({ adminId, action: 'auth.2fa_disable', ip: c.ip, success: false });
       throw new ForbiddenException('Password or code is incorrect');
     }
+    await this.limiter.reset(key);
     await this.prisma.admin.update({ where: { id: adminId }, data: { totpEnabled: false, totpSecretEnc: null, totpLastStep: null, recoveryCodes: [] } });
     await this.audit.record({ adminId, action: 'auth.2fa_disable', ip: c.ip, userAgent: c.userAgent });
   }

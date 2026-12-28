@@ -71,7 +71,7 @@ export class AuthController {
   @ApiCookieAuth() @Post('password') @HttpCode(204)
   async password(@Body() dto: ChangePasswordDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) {
     this.requireSession(a);
-    await this.auth.changePassword(a.adminId, dto.currentPassword, dto.newPassword, a.sessionId, client(req));
+    await this.auth.changePassword(a.adminId, dto.currentPassword, dto.newPassword, a.sessionId, client(req), dto);
   }
 
   @ApiCookieAuth() @Post('2fa/setup')

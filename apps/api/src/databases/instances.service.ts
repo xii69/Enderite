@@ -131,7 +131,7 @@ export class InstancesService implements OnApplicationBootstrap {
   }
 
   /** What a plugin needs to reach it: the name on the shared network, the loopback port for tools on the host, and who is already on that network. */
-  async connection(id: string, kind: DbKind) {
+  async connection(id: string, kind: DbKind, visible: string[] | null) {
     const r = await this.row(id, kind);
     const a = this.address(r);
     return {
@@ -139,7 +139,7 @@ export class InstancesService implements OnApplicationBootstrap {
       internal: r.hosting === 'MANAGED' && a ? { host: a.host, port: a.port, network: r.network?.name ?? null, networkId: r.networkId } : null,
       local: r.hosting === 'MANAGED' && r.port ? { host: '127.0.0.1', port: r.port } : null,
       external: r.hosting === 'EXTERNAL' && a ? a : null,
-      servers: await this.connectedServers(r),
+      servers: (await this.connectedServers(r)).filter((s) => !visible || visible.includes(s.id)),
       nodeId: r.nodeId,
     };
   }
