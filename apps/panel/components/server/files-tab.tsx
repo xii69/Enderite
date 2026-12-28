@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Archive, ChevronRight, ClipboardPaste, Copy, CopyPlus, Download, File as FileIcon, FileArchive, FileCode, FileImage, FilePlus, FileText, Folder, FolderOpen, FolderPlus,
-  MoreHorizontal, PackageOpen, Pencil, RefreshCw, Scissors, Search, Trash2, Upload, X,
+  History, MoreHorizontal, PackageOpen, Pencil, RefreshCw, Scissors, Search, Trash2, Upload, X,
 } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
 import { api, uploadWithProgress } from '@/lib/api';
@@ -23,6 +23,7 @@ import { CancelButton, Modal } from '@/components/ui/modal';
 import { cn, formatBytes, timeAgo } from '@/lib/utils';
 import { useDialogs } from '@/components/ui/dialogs';
 import { useT } from '@/components/appearance-provider';
+import { FileCopies } from './file-copies';
 
 const CodeEditor = dynamic(() => import('./code-editor'), { ssr: false, loading: () => <p className="grid h-[28rem] place-items-center text-sm text-muted">{tr('files-tab.loadingEditor')}</p> });
 
@@ -325,6 +326,12 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
     setSel(r.selected); setAnchor(r.anchor); setCursor(name);
   };
   const edit = (name: string) => { url.open({ open: name, preview: null }); };
+  // the editor is closed on the way, so that it reads the file again if a copy is restored over it
+  const showCopies = async () => {
+    if (dirty && !(await ask({ title: tx('files-tab.discardUnsavedChanges'), body: tx('files-tab.changesYouMadeEditor'), confirm: tx('files-tab.discard'), danger: true }))) return;
+    setNote(''); setError('');
+    url.open({ copies: '1', open: null, preview: null });
+  };
   const closeEditor = async () => {
     if (dirty && !(await ask({ title: tx('files-tab.discardUnsavedChanges'), body: tx('files-tab.changesYouMadeEditor'), confirm: tx('files-tab.discard'), danger: true }))) return;
     url.close('open');
@@ -453,6 +460,8 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   const sortMark = (k: Sort['key']) => (sort.key === k ? (sort.dir === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />) : null);
   const total = entries?.length ?? 0;
 
+  if (url.get('copies')) return <FileCopies server={server} onChanged={() => void reload()} />;
+
   return (
     <div className="space-y-3">
       <Card className="space-y-3 p-4">
@@ -492,6 +501,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={14} aria-hidden />{tx('files-tab.upload')}</Button>
           {onImport && <Button size="sm" variant="secondary" disabled={busy} onClick={onImport}><PackageOpen size={14} aria-hidden />{tx('files-tab.importExistingServer')}</Button>}
           <Button size="sm" variant="ghost" disabled={!clip || busy} onClick={() => paste()} title={clip ? `${clip.mode === 'cut' ? tx('files-tab.move') : tx('files-tab.copy')} ${plural(clip.names.length, 'item')} here` : tx('files-tab.nothingCopied')}><ClipboardPaste size={14} aria-hidden />{tx('files-tab.paste2', { value: clip ? ` (${clip.names.length})` : '' })}</Button>
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void showCopies()}><History size={14} aria-hidden />{tx('copies.button')}</Button>
           <Button size="icon" variant="ghost" aria-label={tx('files-tab.refresh')} title={tx('files-tab.refresh')} onClick={() => void reload()}><RefreshCw size={14} /></Button>
           <input ref={fileInput} type="file" multiple className="sr-only" aria-label={tx('files-tab.uploadFiles2')} tabIndex={-1} onChange={(e) => { pickedFiles(e.target.files); e.target.value = ''; }} />
           <input ref={folderInput} type="file" className="sr-only" aria-label={tx('files-tab.uploadFolder2')} tabIndex={-1} onChange={(e) => { pickedFiles(e.target.files, true); e.target.value = ''; }}

@@ -30,7 +30,16 @@ For bulk transfers with FileZilla, WinSCP or `sftp`, turn on the server's SFTP a
 ## Moving, copying, renaming, deleting
 - **Drag** files onto a folder, a breadcrumb or `..` to move them (hold **Alt** to copy). Or use Cut/Copy then Paste.
 - **Duplicate** makes "name copy.ext". **Rename** with F2. **Delete** asks for confirmation and lists what will go.
-- Files that an upload, an unpacked archive or a delete replaces or removes are kept on the node for up to 14 days when they fit (256 MiB at a time, 1 GiB per server). The panel has no page for them yet; bring them back [with the API](api.md#files).
+- Files that an upload, an unpacked archive or a delete replaces or removes are kept on the node for a while: see [Restore copies](#restore-copies).
+
+## Restore copies
+Before an upload, an unpacked archive, a delete or a restore replaces or removes files, Enderite keeps a copy on the node. Press **Restore copies** on the Files tab to see them.
+
+- **Restore all** puts the files back where they were. **Choose files** lists what is in the copy, so you can restore only some.
+- If a file exists again you are asked before it is replaced. The current file is then kept as a new copy, if it fits.
+- **Delete copy** removes the copy only, not the files on the server.
+
+At most 256 MiB is kept per action and 1 GiB per server, for 14 days; the oldest go first. Something larger is still deleted or replaced, **without** a copy. Changes made over SFTP, by the server itself, by imports or by the plugin and modpack pages are not kept, and neither are saves in the editor (those are under *Earlier versions*). This is no substitute for [backups](backups.md).
 
 ## Uploading
 Drag files **or whole folders** from your computer onto the list, or use *Upload*. You see progress per file and are asked before existing files are replaced.
