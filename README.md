@@ -23,7 +23,7 @@ It runs each Minecraft server in its own Docker container and gives you one web 
 share them. It is made for people who run one server for friends as much as for people who run a whole network with a proxy
 and several backends. It can also run your own Java programs.
 
-> **Enderite 1.0 is a new project.** It is feature-complete, but it has not yet been tried on every Linux distribution and
+> **Enderite is a new project.** It has not yet been tried on every Linux distribution and
 > setup. Start on a machine you can afford to experiment with, keep backups, and
 > [tell us what breaks](https://github.com/xii69/Enderite/issues).
 
@@ -39,10 +39,13 @@ and several backends. It can also run your own Java programs.
 Forge and NeoForge, or upload your own jar. Downloads are checked against their published checksums, switching versions is one
 click, and the right Java version is picked for you (several Java runtimes can live side by side).
 
-**Live console.** Colours, history after a restart, saved quick commands, and start, stop, restart and kill buttons.
+**Live console.** Colours, history after a restart, saved quick commands, and start, stop, restart and kill buttons. Share a
+log as an [mclo.gs](https://mclo.gs) link; addresses, passwords and keys are filtered out as far as they are recognised.
 
 **File manager and SFTP.** Browse, upload with drag and drop, zip and extract, and edit files in a code editor with YAML
-checking. Prefer FileZilla or WinSCP? Turn on the built-in SFTP service and give each server its own password.
+checking. The editor keeps earlier versions and warns you before overwriting a newer file, and copies kept before an upload,
+extraction or delete let you [restore files](docs/guide/files.md#restore-copies). Prefer FileZilla or WinSCP? Turn on the
+built-in SFTP service and give each server its own password.
 
 **Plugins, mods and modpacks.** Search Modrinth, Hangar and SpigotMC and install with dependencies. Install Fabric, Forge and
 NeoForge mods and whole Modrinth modpacks. Copy a plugin set to another server.
@@ -50,12 +53,17 @@ NeoForge mods and whole Modrinth modpacks. Copy a plugin set to another server.
 **Players and worlds.** Whitelist, operators and bans, world folders, a visual `server.properties` editor, the server icon
 and message of the day.
 
+**Proxy networks.** Put a Velocity proxy and its backend servers on a shared private network, so only the proxy is open to
+players. Ports are assigned for you, and ports that plugins open are detected.
+
+**Bring your existing servers.** [Import](docs/guide/importing.md) a folder or an archive with your worlds, plugins and configs.
+
 **Backups.** On a schedule or by hand, kept on the machine or sent to any S3-compatible storage, with retention rules and
 one-click restore. Servers can also be moved to another machine.
 
 **Health and performance.** Set the server's memory and the container's limit separately, see real usage and peaks, TPS and
 spark profiling, disk use by folder, and a port test. Crashes are detected, explained in plain language and can restart the
-server automatically.
+server automatically. A Storage page shows where the disk space went and finds leftovers to clean up.
 
 **Databases for plugins.** Create MariaDB and Redis databases for plugins like LuckPerms, or connect existing ones. Includes a
 data editor, SQL and Redis consoles, import, export and backups.
@@ -73,7 +81,7 @@ two-factor authentication, passkeys, API tokens, an IP access policy, and an aud
 webhook, or as push notifications in the browser or the installed app.
 
 **Use it anywhere.** The panel works on phones and tablets and can be installed as an app. Press `Ctrl+K` (or `⌘K`) to
-jump to any page or server. Eleven themes, and ten languages: English, Spanish, French, German, Portuguese, Russian, Turkish,
+jump to any page or server. Eleven themes, your own icons and colours for menu pages and servers, and ten languages: English, Spanish, French, German, Portuguese, Russian, Turkish,
 Persian, Arabic and Chinese.
 
 **An API.** Everything the panel does goes through a documented REST API. Create a token under **Settings → API tokens** and read the

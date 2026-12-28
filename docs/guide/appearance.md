@@ -10,13 +10,13 @@ The panel ships in English, Spanish, French, German, Portuguese, Russian, Turkis
 
 Please read this before you rely on it:
 
-- **Not every screen is translated yet.** The sidebar, command palette, sign-in page, dashboard, server list, power controls, the Schedules tab and the appearance cards in Settings are. The rest of Settings (password, two-factor, sessions, tokens, backup destinations and so on) is not yet. The other server tabs (Console, Files, Plugins and so on) and the messages the API sends back (such as "A node with that name already exists") are still English. Anything without a translation shows in English; nothing breaks.
+- **Messages the API sends back are still in English** (such as "A node with that name already exists"), as are Health findings and crash diagnoses. Anything without a translation shows in English; nothing breaks.
 - **The translations were written without native review.** They are meant to be clear, not perfect. If a phrase reads oddly, the fix is a one-line change in the language's file (see below).
 - **Dates, times and "5 minutes ago" follow your language**, using your browser's own formatting.
 
 ### Adding or fixing a language
 
-Text lives in `apps/panel/lib/i18n/`. `en.ts` is the source. Each other language file (`es.ts`, `fr.ts`, …) translates **every** text, with the same `{placeholders}` as English. Parts of the panel that have not been moved into these files yet simply stay English.
+Text lives in `apps/panel/lib/i18n/`. `en.ts` is the source. Each other language file (`es.ts`, `fr.ts`, …) translates **every** text, with the same `{placeholders}` as English. Areas of the panel keep their texts in `areas/`, one file each, with all languages side by side.
 To add a language, create a file like `es.ts`, add it to `index.ts`, and add one line to `LANGUAGES` in `packages/shared/src/appearance.ts` (set `dir: 'rtl'` for a right-to-left language). Run `npm test` in `apps/panel` to check it.
 
 ## Themes

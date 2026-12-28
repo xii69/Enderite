@@ -27,6 +27,7 @@ Welcome! Enderite is a web panel for running Minecraft servers on your own machi
 | [Databases and Redis](guide/databases.md) | run MariaDB or Redis for plugins such as LuckPerms; browse and import data |
 | [Networking and ports](guide/networking.md) | let players in, open firewalls, add extra ports, connect servers to each other |
 | [Importing existing servers](guide/importing.md) | bring in servers you already run |
+| [Language, themes and icons](guide/appearance.md) | change how the panel looks and which language it speaks |
 
 ## Run your team and your machines
 
