@@ -11,6 +11,7 @@ const config: NextConfig = {
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${API_URL}/api/:path*` }];
   },
+  // The Content-Security-Policy is set per request in proxy.ts.
   async headers() {
     return [{
       source: '/(.*)',
@@ -19,10 +20,6 @@ const config: NextConfig = {
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'Referrer-Policy', value: 'same-origin' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()' },
-        // Everything the panel loads comes from its own origin (Monaco is self-hosted); only images may come from elsewhere
-        // (plugin icons from the repositories). Inline scripts stay allowed because Next's bootstrap needs them without a
-        // nonce middleware, but nothing can be loaded from, or sent to, another origin.
-        { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self' blob:; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'" },
       ],
     }];
   },

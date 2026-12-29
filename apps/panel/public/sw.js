@@ -1,7 +1,7 @@
 // Enderite service worker. It exists so the panel can be installed, and to show a clear page when the network is gone.
 // It never caches API responses or authenticated pages: nothing from a session is stored by the browser cache layer.
 const OFFLINE = '/offline.html';
-const CACHE = 'enderite-offline-v1';
+const CACHE = 'enderite-offline-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.add(new Request(OFFLINE, { cache: 'reload' }))).then(() => self.skipWaiting()));

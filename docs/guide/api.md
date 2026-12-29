@@ -3,7 +3,7 @@
 Everything the panel does goes through an HTTP API, and your own scripts and programs can use it too. The full list of calls, with every field, is at `/api/docs` on your panel address (sign in to the panel first in the same browser).
 
 ## Make a token
-**Settings → API tokens → New API token.** A token is a password for a program. It is shown once. Give it only what the program needs:
+**Settings → API tokens → New API token.** Enter your current password to create it. A token is a password for a program. It is shown once. Give it only what the program needs:
 
 | Limit | What it does |
 |---|---|
@@ -22,7 +22,7 @@ All limits are optional, and a token without them can do what you can do. These 
 
 Limits cannot be edited later: make a new token and revoke the old one. **Revoke** stops a token at once.
 
-You can also make a token with the API, from a signed-in session (`POST /api/v1/auth/tokens`): `name`, and optionally `expiresInDays`, `readOnly`, `permissions`, `serverIds` and `allowedIps`.
+You can also make a token with the API, from a signed-in session (`POST /api/v1/auth/tokens`): `name` and your `password`, and optionally `expiresInDays`, `readOnly`, `permissions`, `serverIds` and `allowedIps`.
 
 ## Send a request
 ```bash

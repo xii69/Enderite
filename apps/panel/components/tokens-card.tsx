@@ -17,7 +17,7 @@ interface TokenRow { id: string; name: string; prefix: string; permissions: stri
 
 const FIELD = 'w-full rounded-md border border-border bg-bg px-3 text-sm';
 const DAYS = [7, 30, 90, 180, 365];
-const EMPTY = { name: '', days: '', readOnly: false, allPermissions: true, permissions: new Set<Permission>(['servers.view']), allServers: true, serverIds: new Set<string>(), ips: '' };
+const EMPTY = { name: '', password: '', days: '', readOnly: false, allPermissions: true, permissions: new Set<Permission>(['servers.view']), allServers: true, serverIds: new Set<string>(), ips: '' };
 
 export function TokensCard() {
   const { t, tn, locale } = useT();
@@ -41,6 +41,7 @@ export function TokensCard() {
     try {
       const r = await api<{ token: string }>('POST', '/auth/tokens', {
         name: f.name.trim(),
+        password: f.password,
         ...(f.days ? { expiresInDays: Number(f.days) } : {}),
         ...(f.readOnly ? { readOnly: true } : {}),
         ...(f.allPermissions ? {} : { permissions }),
@@ -90,6 +91,7 @@ export function TokensCard() {
           <div><Label htmlFor="tk-ips">{t('tokens-card.ips')}</Label>
             <textarea id="tk-ips" rows={2} dir="ltr" className={`${FIELD} py-2 font-mono`} value={f.ips} onChange={(e) => setF({ ...f, ips: e.target.value })} />
             <p className="mt-1 text-xs text-muted">{t('tokens-card.ipsHelp')}</p></div>
+          <div className="max-w-md"><Label htmlFor="tk-pw">{t('settings-page.currentPassword')}</Label><Input id="tk-pw" type="password" autoComplete="current-password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></div>
           <Button type="submit" disabled={busy}>{t('tokens-card.create')}</Button>
         </form>
       )}

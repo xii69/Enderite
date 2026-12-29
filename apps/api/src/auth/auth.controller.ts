@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swa
 import type { Response } from 'express';
 import { Inject } from '@nestjs/common';
 import { AuthService, ClientInfo } from './auth.service';
-import { ChangePasswordDto, CreateTokenDto, DisableTotpDto, LoginDto, TotpCodeDto, TotpLoginDto } from './auth.dto';
+import { ChangePasswordDto, CreateTokenDto, DisableTotpDto, LoginDto, PasswordDto, TotpCodeDto, TotpLoginDto } from './auth.dto';
 import { AllowPartialMfa, AuthedRequest, CurrentAuth, AuthContext, Public, SESSION_COOKIE } from '../common/http';
 import { PrismaService } from '../prisma/prisma.service';
 import { AccessService } from '../access/access.service';
@@ -75,9 +75,9 @@ export class AuthController {
   }
 
   @ApiCookieAuth() @Post('2fa/setup')
-  totpSetup(@CurrentAuth() a: AuthContext) {
+  totpSetup(@Body() dto: PasswordDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) {
     this.requireSession(a);
-    return this.auth.totpSetup(a.adminId);
+    return this.auth.totpSetup(a.adminId, dto.password, client(req));
   }
 
   @ApiCookieAuth() @Post('2fa/enable') @HttpCode(200)

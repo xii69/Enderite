@@ -23,8 +23,12 @@ export class ChangePasswordDto {
   @ApiPropertyOptional({ default: false, description: 'Also remove all your passkeys' }) @IsOptional() @IsBoolean() removePasskeys?: boolean;
   @ApiPropertyOptional({ default: false, description: 'Also revoke all your API keys' }) @IsOptional() @IsBoolean() revokeKeys?: boolean;
 }
+export class PasswordDto {
+  @ApiProperty() @IsString() @Length(1, 256) password: string;
+}
 export class CreateTokenDto {
   @ApiProperty() @IsString() @Length(1, 64) name: string;
+  @ApiProperty({ description: 'Your current password' }) @IsString() @Length(1, 256) password: string;
   @ApiPropertyOptional({ description: 'Days until expiry; omit for no expiry' }) @IsOptional() @IsInt() @Min(1) @Max(3650) expiresInDays?: number;
   @ApiPropertyOptional({ enum: ALL_PERMISSIONS, isArray: true, description: 'What the key may do; omit for everything you may do. A key never gets more than its administrator has at that moment.' })
   @IsOptional() @IsArray() @ArrayMinSize(1, { message: 'Choose at least one permission, or leave permissions out' }) @ArrayMaxSize(100) @IsIn(ALL_PERMISSIONS, { each: true }) permissions?: string[];

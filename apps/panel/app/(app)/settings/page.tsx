@@ -61,7 +61,10 @@ function TotpSection() {
   const [code, setCode] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState('');
   const [recovery, setRecovery] = useState<string[] | null>(null);
 
-  async function start() { setErr(''); try { setSetup(await api('POST', '/auth/2fa/setup')); } catch (x) { setErr((x as Error).message); } }
+  async function start(e: FormEvent) {
+    e.preventDefault(); setErr('');
+    try { setSetup(await api('POST', '/auth/2fa/setup', { password: pw })); setPw(''); } catch (x) { setErr((x as Error).message); }
+  }
   async function enable(e: FormEvent) {
     e.preventDefault(); setErr('');
     try { const r = await api<{ recoveryCodes: string[] }>('POST', '/auth/2fa/enable', { code }); setRecovery(r.recoveryCodes); setSetup(null); setCode(''); await refresh(); }
@@ -81,7 +84,12 @@ function TotpSection() {
           <Button size="sm" variant="ghost" className="mt-3" onClick={() => setRecovery(null)}>{t('settings-page.iVeSavedThem')}</Button>
         </div>
       )}
-      {!me?.totpEnabled && !setup && <Button onClick={() => void start()}>{t('settings-page.setUp2fa')}</Button>}
+      {!me?.totpEnabled && !setup && (
+        <form onSubmit={start} className="grid max-w-md gap-3">
+          <div><Label htmlFor="sp">{t('settings-page.currentPassword')}</Label><Input id="sp" type="password" autoComplete="current-password" required value={pw} onChange={(e) => setPw(e.target.value)} /></div>
+          <div><Button type="submit">{t('settings-page.setUp2fa')}</Button></div>
+        </form>
+      )}
       {setup && (
         <form onSubmit={enable} className="grid max-w-md gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}

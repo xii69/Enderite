@@ -20,12 +20,13 @@ export class HealthController {
   @Public() @Get()
   async health() {
     const checks: Record<string, 'ok' | string> = {};
-    // This route is public: the reason goes to the log, never to the caller (driver errors name hosts, users and databases).
+    // This route is public: the caller learns only whether the panel is up. Which part failed, and why, goes to the log
+    // (driver errors name hosts, users and databases); the version is for signed-in administrators (Settings, API docs).
     try { await this.prisma.$queryRaw`SELECT 1`; checks.database = 'ok'; } catch (e) { checks.database = 'unavailable'; this.log.error(`health: database: ${(e as Error).message}`); }
     try { await this.redis.client.ping(); checks.redis = 'ok'; } catch (e) { checks.redis = 'unavailable'; this.log.error(`health: redis: ${(e as Error).message}`); }
     const healthy = Object.values(checks).every((v) => v === 'ok');
-    if (!healthy) throw new ServiceUnavailableException({ status: 'degraded', checks });
-    return { status: 'ok', version: API_VERSION, checks };
+    if (!healthy) throw new ServiceUnavailableException({ status: 'degraded' });
+    return { status: 'ok' };
   }
 
   /** The detailed report for administrators: nodes, disks, backups and certificates. (The public route above only says whether the panel itself is up.) */

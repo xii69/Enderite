@@ -1185,6 +1185,8 @@ nginx_locations() {
         proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto \$scheme;
         proxy_set_header Upgrade \$http_upgrade;
+        # HSTS is set (or not) once, by this site: drop the API's own copy so browsers never get two
+        proxy_hide_header Strict-Transport-Security;
         proxy_set_header Connection \$enderite_connection_upgrade;
         proxy_request_buffering off;
         proxy_buffering off;

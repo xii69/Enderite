@@ -178,7 +178,8 @@ export class AuthService {
   }
 
   // ─── TOTP management ───
-  async totpSetup(adminId: string) {
+  async totpSetup(adminId: string, password: string, c: ClientInfo) {
+    await this.assertPassword(adminId, password, 'auth.2fa_setup', c);
     const admin = await this.prisma.admin.findUniqueOrThrow({ where: { id: adminId } });
     if (admin.totpEnabled) throw new BadRequestException('2FA is already enabled');
     const secret = newTotpSecret();
@@ -268,6 +269,7 @@ export class AuthService {
   async createToken(adminId: string, dto: CreateTokenDto, c: ClientInfo) {
     const access = await this.access.load(adminId);
     if (!access) throw new ForbiddenException('This account is disabled');
+    await this.assertPassword(adminId, dto.password, 'token.create', c);
     const permissions = dto.permissions && [...new Set(dto.permissions)];
     const beyond = permissions?.filter((p) => !access.permissions.has(p as Permission)) ?? [];
     if (beyond.length) throw new BadRequestException(`You do not have these permissions yourself, so a key cannot have them: ${beyond.join(', ')}`);
