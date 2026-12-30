@@ -18,7 +18,7 @@ const GROUP_KEY = { 'Go to': 'palette.goTo', Servers: 'palette.servers', Actions
 /** Ctrl/Cmd+K: jump to a page, a server or one of its tabs. Servers are fetched when it opens, so the list is current. */
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
-  const { can } = useAuth();
+  const { can, canOn } = useAuth();
   const { t } = useT();
   const icons = useAppearance().account?.categoryIcons;
   const [q, setQ] = useState('');
@@ -40,12 +40,12 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const actions: PaletteItem[] = can('servers.create') ? [{ id: 'act:new', label: t('palette.newServer'), group: 'Actions', keywords: 'create add', href: '/servers/new' }] : [];
     const list: PaletteItem[] = servers.map((s) => ({ id: `srv:${s.id}`, label: s.name, hint: `${softwareTitle(s)} · ${s.state.toLowerCase()}${s.tags.length ? ` · ${s.tags.join(' ')}` : ''}`, group: 'Servers', href: `/servers/${s.id}`, glyph: serverIcon(s) }));
     const tabs: PaletteItem[] = servers.flatMap((s) => [
-      ...(can('servers.console') ? [{ id: `srv:${s.id}:Console`, label: t('palette.consoleOf', { name: s.name }), group: 'Servers' as const, keywords: 'logs terminal command', href: `/servers/${s.id}?tab=Console`, glyph: serverIcon(s) }] : []),
-      ...(can('servers.files') ? [{ id: `srv:${s.id}:Files`, label: t('palette.filesOf', { name: s.name }), group: 'Servers' as const, keywords: 'folder upload', href: `/servers/${s.id}?tab=Files`, glyph: serverIcon(s) }] : []),
+      ...(canOn(s.id, 'servers.console') ? [{ id: `srv:${s.id}:Console`, label: t('palette.consoleOf', { name: s.name }), group: 'Servers' as const, keywords: 'logs terminal command', href: `/servers/${s.id}?tab=Console`, glyph: serverIcon(s) }] : []),
+      ...(canOn(s.id, 'servers.files') ? [{ id: `srv:${s.id}:Files`, label: t('palette.filesOf', { name: s.name }), group: 'Servers' as const, keywords: 'folder upload', href: `/servers/${s.id}?tab=Files`, glyph: serverIcon(s) }] : []),
       { id: `srv:${s.id}:Monitoring`, label: t('palette.monitoringOf', { name: s.name }), group: 'Servers' as const, keywords: 'cpu memory tps disk', href: `/servers/${s.id}?tab=Monitoring`, glyph: serverIcon(s) },
     ]);
     return [...pages, ...actions, ...list, ...tabs];
-  }, [servers, can, t, icons]);
+  }, [servers, can, canOn, t, icons]);
 
   const shown = useMemo(() => rankItems(items, q), [items, q]);
   useEffect(() => { setAt(0); }, [q]);

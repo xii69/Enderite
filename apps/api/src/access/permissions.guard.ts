@@ -35,7 +35,10 @@ export class PermissionsGuard implements CanActivate {
     }
     if (need.server) {
       const id = req.params[need.server];
-      if (typeof id === 'string' && !(await this.access.canServer(acc, id))) throw new ForbiddenException('You do not have access to this server');
+      if (typeof id === 'string') {
+        if (!(await this.access.canServer(acc, id))) throw new ForbiddenException('You do not have access to this server');
+        if (!this.access.hasOn(acc, id, need.perms)) throw new ForbiddenException('You do not have permission to do that on this server');
+      }
     }
     return true;
   }

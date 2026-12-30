@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, Power, RefreshCw, Search, Settings2, Trash2, Unlink, Upload } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
@@ -21,7 +22,7 @@ interface Update { fileName: string; installedVersion: string | null; latestVers
 interface Hit { source: Source; externalId: string; name: string; description: string; author: string | null; downloads: number; iconUrl: string | null; pageUrl: string; installed: boolean }
 const TONE = { ok: 'bg-ok/15 text-ok', warn: 'bg-warn/15 text-warn', muted: 'bg-surface-2 text-muted' } as const;
 
-function Versions({ server, hit, onInstalled, onError }: { server: ServerDto; hit: Hit; onInstalled: (msg: string) => void; onError: (m: string) => void }) {
+function Versions({ server, hit, onInstalled, onError, mayInstall }: { mayInstall: boolean; server: ServerDto; hit: Hit; onInstalled: (msg: string) => void; onError: (m: string) => void }) {
   const { t, tn } = useT();
   const [list, setList] = useState<RepoVersion[] | null>(null);
   const [ack, setAck] = useState(false);
@@ -59,7 +60,7 @@ function Versions({ server, hit, onInstalled, onError }: { server: ServerDto; hi
               {v.file && <span className="text-xs text-muted">{checksumLabel(v.file.algo)}{v.file.size ? ` · ${formatBytes(v.file.size)}` : ''}</span>}
               <span className="ml-auto flex items-center gap-2">
                 {!d.ok ? <span className="text-xs text-muted">{d.reason}</span> : (
-                  <Button size="sm" variant={v.compatible ? 'primary' : 'secondary'} disabled={!!busy || (d.needsAck && !ack)} onClick={() => void install(v)} aria-label={t('plugins-tab.install', { name: hit.name, versionName: v.versionName })}>
+                  <Button size="sm" variant={v.compatible ? 'primary' : 'secondary'} disabled={!mayInstall || !!busy || (d.needsAck && !ack)} onClick={() => void install(v)} aria-label={t('plugins-tab.install', { name: hit.name, versionName: v.versionName })}>
                     <Download size={13} aria-hidden /> {busy === v.versionId ? t('plugins-tab.installing') : d.needsForce ? t('plugins-tab.installAnyway') : t('plugins-tab.install2')}
                   </Button>
                 )}
@@ -92,6 +93,9 @@ function Versions({ server, hit, onInstalled, onError }: { server: ServerDto; hi
 
 export function PluginsTab({ server }: { server: ServerDto }) {
   const { t: tx, tn } = useT();
+  const { canOn } = useAuth();
+  const mayManage = canOn(server.id, 'servers.plugins.manage'), mayEditFiles = canOn(server.id, 'servers.files.edit');
+  const mayUpload = mayManage && mayEditFiles;
   const [installed, setInstalled] = useState<Installed[] | null>(null);
   const [restart, setRestart] = useState(false);
   const [updates, setUpdates] = useState<Record<string, Update>>({});
@@ -203,15 +207,15 @@ export function PluginsTab({ server }: { server: ServerDto }) {
         <div className="flex items-center justify-between">
           <CardTitle>{tx(isProxy ? 'plugins-tab.installedProxyPlugins' : mods ? 'plugins-tab.installedMods' : 'plugins-tab.installedPlugins')}</CardTitle>
           <span className="flex flex-wrap items-center gap-2">
-            {pending.auto.length > 0 && <Button size="sm" disabled={!!busy} onClick={() => void updateAll()} data-testid="update-all">{busy === 'all' ? tx('plugins-tab.updating') : tx('plugins-tab.updateAll', { auto: pending.auto.length })}</Button>}
+            {mayManage && pending.auto.length > 0 && <Button size="sm" disabled={!!busy} onClick={() => void updateAll()} data-testid="update-all">{busy === 'all' ? tx('plugins-tab.updating') : tx('plugins-tab.updateAll', { auto: pending.auto.length })}</Button>}
             <Button size="sm" variant="secondary" disabled={busy === 'updates' || !installed?.some((p) => p.managed)} onClick={() => void checkUpdates()}><RefreshCw size={13} aria-hidden /> {tx('plugins-tab.checkUpdates')}</Button>
-            <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface-2 px-3 text-sm hover:bg-border"><Upload size={13} aria-hidden />{tx('plugins-tab.uploadJar')}<input type="file" accept=".jar" multiple className="sr-only" aria-label={tx('plugins-tab.uploadJarFiles')} onChange={(e) => { if (e.target.files) void dropFiles(e.target.files); e.target.value = ''; }} /></label>
+            {mayUpload && <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface-2 px-3 text-sm hover:bg-border"><Upload size={13} aria-hidden />{tx('plugins-tab.uploadJar')}<input type="file" accept=".jar" multiple className="sr-only" aria-label={tx('plugins-tab.uploadJarFiles')} onChange={(e) => { if (e.target.files) void dropFiles(e.target.files); e.target.value = ''; }} /></label>}
           </span>
         </div>
-        <div onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void dropFiles(e.dataTransfer.files); }}
+        {mayUpload && <div onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true); } }} onDragLeave={() => setDragging(false)} onDrop={(e) => { e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void dropFiles(e.dataTransfer.files); }}
           className={cn('mt-2 rounded-md border border-dashed px-3 py-2 text-center text-xs', dragging ? 'border-accent bg-accent/10 text-fg' : 'border-border text-muted')} data-testid="jar-drop">
           {uploading ? tx('plugins-tab.uploading', { uploading }) : tx('plugins-tab.dropJarFilesHere', { dirName })}
-        </div>
+        </div>}
         {!installed ? <p className="mt-3 text-sm text-muted">{tx('common.loading')}</p> : installed.length === 0 ? <p className="mt-3 text-sm text-muted">{tx(mods ? 'plugins-tab.noModsYet' : 'plugins-tab.noPluginsYet')}</p> : (
           <ul className="mt-3 divide-y divide-border">
             {installed.map((p) => {
@@ -225,11 +229,11 @@ export function PluginsTab({ server }: { server: ServerDto }) {
                   {u?.updateAvailable && <span className="rounded bg-accent/15 px-1.5 py-0.5 text-[10px] text-accent">{u.versionKnown === false ? tx('plugins-tab.maybeNewer') : 'update'}: {u.latestVersion}</span>}
                   {u?.error && <span className="text-xs text-danger">{u.error}</span>}
                   <span className="ml-auto flex items-center gap-1.5">
-                    {u?.updateAvailable && p.externalId && (
+                    {mayManage && u?.updateAvailable && p.externalId && (
                       <Button size="sm" disabled={!!busy} onClick={() => void act(`up:${p.fileName}`, () => api('POST', `/servers/${server.id}/plugins`, { source: p.source, externalId: p.externalId, versionId: u.latestVersionId ?? undefined, acknowledgeUnverified: p.source === 'spigot' }), tx('plugins-tab.updated', { name: p.name, latestVersion: u.latestVersion }))}>{p.source === 'spigot' ? tx('plugins-tab.updateUnverified') : tx('plugins-tab.update')}</Button>
                     )}
-                    {dataFolderFor(p.name, p.fileName, dirs) && !mods && <Button size="sm" variant="ghost" onClick={() => setConfigFor(configFor === p.fileName ? '' : p.fileName)} aria-label={tx('plugins-tab.editConfig', { name: p.name })}><Settings2 size={13} aria-hidden /> {tx('plugins-tab.config')}</Button>}
-                    <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void act(`t:${p.fileName}`, () => api('PATCH', `/servers/${server.id}/plugins/${encodeURIComponent(p.fileName)}`, { enabled: !p.enabled }), tx(p.enabled ? 'plugins-tab.nameDisabled' : 'plugins-tab.nameEnabled', { name: p.name }))} aria-label={`${p.enabled ? tx('plugins-tab.disable') : tx('plugins-tab.enable')} ${p.name}`}>
+                    {mayEditFiles && dataFolderFor(p.name, p.fileName, dirs) && !mods && <Button size="sm" variant="ghost" onClick={() => setConfigFor(configFor === p.fileName ? '' : p.fileName)} aria-label={tx('plugins-tab.editConfig', { name: p.name })}><Settings2 size={13} aria-hidden /> {tx('plugins-tab.config')}</Button>}
+                    {mayManage && <><Button size="sm" variant="secondary" disabled={!!busy} onClick={() => void act(`t:${p.fileName}`, () => api('PATCH', `/servers/${server.id}/plugins/${encodeURIComponent(p.fileName)}`, { enabled: !p.enabled }), tx(p.enabled ? 'plugins-tab.nameDisabled' : 'plugins-tab.nameEnabled', { name: p.name }))} aria-label={`${p.enabled ? tx('plugins-tab.disable') : tx('plugins-tab.enable')} ${p.name}`}>
                       <Power size={13} aria-hidden /> {p.enabled ? tx('plugins-tab.disable') : tx('plugins-tab.enable')}
                     </Button>
                     {p.managed && !p.isDependency && <Button size="sm" variant="ghost" disabled={!!busy} title={tx('plugins-tab.stopTrackingWhereJar')} aria-label={tx('plugins-tab.forgetWhereCameFrom', { name: p.name })} onClick={() => void act(`l:${p.fileName}`, () => api('DELETE', `/servers/${server.id}/plugins/${encodeURIComponent(p.fileName)}/link`), tx('plugins-tab.noLongerTrackedIts', { fileName: p.fileName }))}><Unlink size={13} aria-hidden /></Button>}
@@ -238,7 +242,7 @@ export function PluginsTab({ server }: { server: ServerDto }) {
                         <Button size="sm" variant="danger" disabled={!!busy} onClick={() => { setConfirmRemove(''); void act(`r:${p.fileName}`, () => api('DELETE', `/servers/${server.id}/plugins/${encodeURIComponent(p.fileName)}`), tx('plugins-tab.removedItsDataFolder', { fileName: p.fileName })); }}>{tx('plugins-tab.confirmRemove')}</Button>
                         <Button size="sm" variant="ghost" onClick={() => setConfirmRemove('')}>{tx('common.cancel')}</Button>
                       </>
-                    ) : <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setConfirmRemove(p.fileName)} aria-label={tx('plugins-tab.remove', { name: p.name })}><Trash2 size={13} aria-hidden /></Button>}
+                    ) : <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setConfirmRemove(p.fileName)} aria-label={tx('plugins-tab.remove', { name: p.name })}><Trash2 size={13} aria-hidden /></Button>}</>}
                   </span>
                   {configFor === p.fileName && dataFolderFor(p.name, p.fileName, dirs) && <div className="basis-full"><PluginConfig serverId={server.id} folder={dataFolderFor(p.name, p.fileName, dirs)!} running={server.state === 'RUNNING'} onClose={() => setConfigFor('')} /></div>}
                 </li>
@@ -248,11 +252,11 @@ export function PluginsTab({ server }: { server: ServerDto }) {
         )}
       </Card>
 
-      <PluginDetect server={server} unknownCount={installed?.filter((p) => !p.managed).length ?? 0} onChanged={() => void loadInstalled()} />
+      {mayManage && <PluginDetect server={server} unknownCount={installed?.filter((p) => !p.managed).length ?? 0} onChanged={() => void loadInstalled()} />}
 
-      <PluginProfiles server={server} hasManaged={!!installed?.some((p) => p.managed && !p.isDependency)} onApplied={() => void loadInstalled()} />
+      {mayManage && <PluginProfiles server={server} hasManaged={!!installed?.some((p) => p.managed && !p.isDependency)} onApplied={() => void loadInstalled()} />}
 
-      {mods && <ModpackCard server={server} onChanged={() => void loadInstalled()} />}
+      {mayManage && mods && <ModpackCard server={server} onChanged={() => void loadInstalled()} />}
 
       <Card>
         <CardTitle>{tx(mods ? 'plugins-tab.findMods' : 'plugins-tab.findPlugins')}</CardTitle>
@@ -278,7 +282,7 @@ export function PluginsTab({ server }: { server: ServerDto }) {
                   </div>
                   <Button size="sm" variant="secondary" aria-expanded={open === h.externalId} onClick={() => setOpen(open === h.externalId ? '' : h.externalId)}>{open === h.externalId ? tx('plugins-tab.hideVersions') : tx('plugins-tab.versions2')}</Button>
                 </div>
-                {open === h.externalId && <Versions server={server} hit={h} onInstalled={installedDone} onError={setError} />}
+                {open === h.externalId && <Versions mayInstall={mayManage} server={server} hit={h} onInstalled={installedDone} onError={setError} />}
               </li>
             ))}
           </ul>

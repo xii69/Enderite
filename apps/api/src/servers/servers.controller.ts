@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseBoolPipe, ParseUUIDPipe, Patch, Post, Query, Req, DefaultValuePipe, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, Body, Controller, Delete, Get, HttpCode, Param, ParseBoolPipe, ParseUUIDPipe, Patch, Post, Query, Req, DefaultValuePipe, BadRequestException } from '@nestjs/common';
 import { ApiBearerAuth, ApiConsumes, ApiCookieAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AuthContext, AuthedRequest, CurrentAuth } from '../common/http';
@@ -22,7 +22,7 @@ export class ServersController {
   constructor(private readonly clones: CloneService, private readonly servers: ServersService, private readonly files: FilesService, private readonly metrics: ServerMetricsService, private readonly backups: BackupsService, private readonly access: AccessService, private readonly transfers: TransferService, private readonly shell: ShellService, private readonly logShare: LogShareService) {}
 
   /** What this caller may see of a server (see forViewer). */
-  private view<T extends Parameters<typeof forViewer>[0]>(req: AuthedRequest, dto: T): T { return forViewer(dto, this.access.has(req.access!, ['servers.settings'])); }
+  private view<T extends Parameters<typeof forViewer>[0] & { id: string }>(req: AuthedRequest, dto: T): T { return forViewer(dto, this.access.hasOn(req.access!, dto.id, ['servers.settings'])); }
 
   @Get() async list(@Query() q: ServerListQuery, @Req() req: AuthedRequest) {
     const r = await this.servers.list(q, await this.access.visibleServerIds(req.access!), req.access!.adminId);
@@ -57,7 +57,10 @@ export class ServersController {
   cloneName(@Param('id', ParseUUIDPipe) id: string) { return this.clones.defaultName(id); }
 
   @Post(':id/clone') @ApiOperation({ summary: 'Create a new server with the settings of this one. Files (worlds, plugins, configs) are not copied.' })
-  async clone(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CloneServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.view(req, await this.clones.clone(id, dto, a.adminId, req.ip ?? null)); }
+  async clone(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CloneServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) {
+    // the copy takes the start-up settings along and gets the account's permissions, which must not reveal what is hidden here
+    if (this.access.has(req.access!, ['servers.settings']) && !this.access.hasOn(req.access!, id, ['servers.settings'])) throw new ForbiddenException('You may not see the settings of this server, so you cannot clone it');
+    return this.view(req, await this.clones.clone(id, dto, a.adminId, req.ip ?? null)); }
 
   @Post() @ApiOperation({ summary: 'Create a server (wizard). Installation starts immediately and runs in the background.' })
   async create(@Body() dto: CreateServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.view(req, await this.servers.create(dto, a.adminId, req.ip ?? null)); }
@@ -77,6 +80,8 @@ export class ServersController {
 
   @Post(':id/power') @HttpCode(202) @ApiOperation({ summary: 'Start/stop/restart/kill. Returns immediately; poll the server for the resulting state.' })
   power(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PowerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) {
+    // killing loses unsaved data, so it is a permission of its own
+    if (!this.access.hasOn(req.access!, id, [dto.action === 'kill' ? 'servers.kill' : 'servers.power'])) throw new ForbiddenException('You do not have permission to do that on this server');
     return this.servers.power(id, dto.action, a.adminId, req.ip ?? null);
   }
 

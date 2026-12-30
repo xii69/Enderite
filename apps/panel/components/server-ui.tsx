@@ -30,6 +30,8 @@ export function PowerButtons({ server, onDone, onError, compact, className }: { 
   const { t } = useT();
   const [busy, setBusy] = useState<PowerAction | null>(null);
   const ok = allowedPower(server);
+  const { canOn } = useAuth();
+  const mine = (['start', 'stop', 'restart', 'kill'] as const).filter((a) => canOn(server.id, a === 'kill' ? 'servers.kill' : 'servers.power'));
   async function run(a: PowerAction) {
     if (a === 'kill' && !(await ask({ title: t('power.killTitle'), body: t('power.killBody'), confirm: t('power.kill'), danger: true }))) return;
     setBusy(a); onError('');
@@ -37,7 +39,7 @@ export function PowerButtons({ server, onDone, onError, compact, className }: { 
   }
   return (
     <div className={`flex flex-wrap gap-1.5 ${className ?? ''}`} role="group" aria-label={t('power.group', { name: server.name })}>
-      {(['start', 'stop', 'restart', 'kill'] as const).map((a) => {
+      {mine.map((a) => {
         const I = ICON[a];
         return (
           <Button key={a} size={compact ? 'icon' : 'sm'} variant={a === 'kill' ? 'danger' : a === 'start' ? 'primary' : 'secondary'} disabled={!ok[a] || busy !== null}
@@ -51,7 +53,7 @@ export function PowerButtons({ server, onDone, onError, compact, className }: { 
 }
 
 export function ServerRow({ s, reload, onError }: { s: ServerDto; reload: () => void; onError: (m: string) => void }) {
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const { confirm: ask } = useDialogs();
   const { t } = useT();
   const touch = useRef<{ x: number; y: number } | null>(null);
@@ -59,7 +61,7 @@ export function ServerRow({ s, reload, onError }: { s: ServerDto; reload: () => 
   const act = swipeAction(s);
   // touch only: swipe a row to the left to start or stop it (the buttons stay for everyone else)
   async function swiped() {
-    if (!act || !can('servers.power')) return;
+    if (!act || !canOn(s.id, 'servers.power')) return;
     if (act === 'stop' && !(await ask({ title: t('power.stopTitle', { name: s.name }), body: t('power.stopBody'), confirm: t('power.stop') }))) return;
     setHint(act === 'start' ? t('power.starting') : t('power.stopping'));
     try { await api('POST', `/servers/${s.id}/power`, { action: act }); reload(); } catch (e) { onError((e as Error).message); } finally { setHint(''); }
@@ -79,7 +81,7 @@ export function ServerRow({ s, reload, onError }: { s: ServerDto; reload: () => 
       </div>
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs text-muted tabular-nums" role={hint ? 'status' : undefined}>{hint || (s.live ? `${formatBytes(s.live.memoryBytes)} / ${formatBytes(s.live.memoryLimitBytes)}` : '\u00a0')}</p>
-        {can('servers.power') && <PowerButtons server={s} onDone={reload} onError={onError} compact />}
+        {canOn(s.id, 'servers.power', 'servers.kill') && <PowerButtons server={s} onDone={reload} onError={onError} compact />}
       </div>
     </Card>
   );

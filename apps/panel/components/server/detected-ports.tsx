@@ -25,13 +25,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export function DetectedPorts({ server, onChanged, onError }: { server: ServerDto; onChanged: (msg: string) => void; onError: (m: string) => void }) {
   const { t: tx, tn } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const [found, setFound] = useState<DetectedPort[] | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const [confirm, setConfirm] = useState<DetectedPort[] | null>(null);
   const [working, setWorking] = useState('');
   const running = server.state === 'RUNNING' || server.state === 'STARTING';
-  const mayAdd = can('servers.settings') && can('servers.power');
+  const mayAdd = canOn(server.id, 'servers.network') && canOn(server.id, 'servers.power');
 
   const scan = useCallback(async () => {
     try {

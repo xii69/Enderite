@@ -23,8 +23,8 @@ const plural = (n: number, w: 'file' | 'folder' | 'link') => trn(`import-dialog.
  */
 export function ImportDialog({ server, onClose, onDone }: { server: ServerDto; onClose: () => void; onDone: () => void }) {
   const { t: tx } = useT();
-  const { can } = useAuth();
-  const canArchive = can('servers.files');
+  const { canOn } = useAuth();
+  const canArchive = canOn(server.id, 'servers.files.edit');
   const stopped = ['OFFLINE', 'CRASHED', 'ERROR'].includes(server.state);
   const [source, setSource] = useState<'folder' | 'archive'>('folder');
   const [inbox, setInbox] = useState<{ dir: string; folders: Array<{ name: string }> } | null>(null);

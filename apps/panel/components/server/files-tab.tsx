@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { trn, tr } from '@/lib/i18n';
 import dynamic from 'next/dynamic';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -66,6 +67,8 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   const { t: tx } = useT();
   const { confirm: ask } = useDialogs();
   const url = useUrlParams();
+  const { canOn } = useAuth();
+  const mayEdit = canOn(server.id, 'servers.files.edit'), mayDelete = canOn(server.id, 'servers.files.delete');
   const dir = cleanDir(url.get('path'));
   const openName = url.get('open');
 
@@ -228,8 +231,8 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
 
   const newFile = () => askName(tx('files-tab.newFile'), tx('files-tab.fileName'), '', tx('common.create'), (n) => void run(async () => { await api('PUT', `/servers/${server.id}/files/content?path=${q(joinPath(dir, n))}`, { content: '' }); setSel(new Set([n])); return tx('files-tab.created', { n }); }));
   const newFolder = () => askName(tx('files-tab.newFolder'), tx('files-tab.folderName'), '', tx('common.create'), (n) => void run(async () => { await api('POST', `/servers/${server.id}/files/mkdir`, { path: joinPath(dir, n) }); setSel(new Set([n])); return tx('files-tab.created2', { n }); }));
-  const rename = (name: string) => askName(tx('files-tab.rename'), tx('files-tab.newName'), name, tx('files-tab.rename'), (n) => { if (n !== name) void run(async () => { await api('POST', `/servers/${server.id}/files/rename`, { from: joinPath(dir, name), to: joinPath(dir, n) }); setSel(new Set([n])); return tx('files-tab.renamed', { n }); }); });
-  const del = (names: string[]) => setDlg({
+  const rename = (name: string) => mayEdit && askName(tx('files-tab.rename'), tx('files-tab.newName'), name, tx('files-tab.rename'), (n) => { if (n !== name) void run(async () => { await api('POST', `/servers/${server.id}/files/rename`, { from: joinPath(dir, name), to: joinPath(dir, n) }); setSel(new Set([n])); return tx('files-tab.renamed', { n }); }); });
+  const del = (names: string[]) => mayDelete && setDlg({
     k: 'confirm', title: names.length === 1 ? tx('files-tab.delete', { names: names[0] }) : tx('files-tab.delete2', { plural: plural(names.length, 'item') }), confirm: tx('common.delete'), danger: true,
     body: (<><p>{tx('files-tab.cannotUndone')}{names.some((n) => byName.get(n)?.type === 'dir') ? ` ${tx('files-tab.foldersDeletedEverythingThem')}` : ''}</p>
       {names.length > 1 && <ul className="max-h-40 overflow-auto rounded-md bg-surface-2 p-2 text-xs">{names.slice(0, 50).map((n) => <li key={n} className="truncate">{n}</li>)}{names.length > 50 && <li>{tx('files-tab.more', { value: names.length - 50 })}</li>}</ul>}</>),
@@ -241,6 +244,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
     }),
   });
   const moveTo = (names: string[], from: string, dest: string) => {
+    if (!mayEdit) return;
     if (movesIntoItself(from, names, dest)) return setError(tx('files-tab.folderCannotMovedInto'));
     if (dest === from) return;
     void run(async () => {
@@ -277,7 +281,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
     });
   };
   const paste = (into = dir) => {
-    if (!clip) return;
+    if (!clip || !mayEdit) return;
     if (clip.mode === 'cut') { moveTo(clip.names, clip.dir, into); setClip(null); }
     else copyInto(clip.names, clip.dir, into);
   };
@@ -311,6 +315,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
     } catch (e) { setError(`${(e as Error).message}${ok ? ` ${tx('files-tab.uploadedBefore', { ok, files: files.length })}` : ''}`); } finally { setUploading(null); setBusy(false); await reload(); }
   }
   const startUpload = (files: DroppedFile[], dirs: string[], into = dir) => {
+    if (!mayEdit) return;
     const clash = into === dir ? files.filter((f) => !f.rel.includes('/') && byName.has(f.rel)).map((f) => f.rel) : [];
     if (clash.length === 0) return void doUpload(files, dirs, into);
     setDlg({ k: 'confirm', title: tx('files-tab.replaceExistingFiles'), confirm: tx('files-tab.replace'), danger: true, body: <p>{clash.length === 1 ? tx('files-tab.alreadyExistsHere', { clash: clash[0] }) : tx('files-tab.theseFilesAlreadyExist', { clash: clash.length, clash2: clash.slice(0, 3).join(', ') })} {tx('files-tab.uploadingReplacesThem')}</p>, onConfirm: () => void doUpload(files, dirs, into) });
@@ -395,6 +400,13 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   }
 
   // ───────── menus ─────────
+  /** Menu entries that change files are left out for somebody who may only read them. */
+  const allowedItems = (items: MenuItem[]) => {
+    const writes = new Set<unknown>([FilePlus, FolderPlus, Upload, ClipboardPaste, PackageOpen, Pencil, Archive, Scissors, CopyPlus]);
+    const kept = items.filter((i) => ('separator' in i ? true : i.icon === Trash2 ? mayDelete : mayEdit || i.label === 'Edit' || !writes.has(i.icon)));
+    return kept.filter((i, n) => !('separator' in i) || (n > 0 && n < kept.length - 1 && !('separator' in kept[n - 1]!)));
+  };
+
   const menuItems = (names: string[]): MenuItem[] => {
     const es = names.map((n) => byName.get(n)).filter((e): e is FileEntry => !!e);
     const one = es.length === 1 ? es[0] : undefined;
@@ -482,7 +494,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
   const dropOn = async (e: React.DragEvent, into: string) => {
     e.preventDefault(); e.stopPropagation(); setDropTarget(null); setFileDrag(false); dragDepth.current = 0;
     if (internalDrag(e)) {
-      try { const d = JSON.parse(e.dataTransfer.getData(MIME)) as { dir: string; names: string[] }; if (e.altKey) copyInto(d.names, d.dir, into); else moveTo(d.names, d.dir, into); } catch { /* not ours */ }
+      try { const d = JSON.parse(e.dataTransfer.getData(MIME)) as { dir: string; names: string[] }; if (!mayEdit) return; if (e.altKey) copyInto(d.names, d.dir, into); else moveTo(d.names, d.dir, into); } catch { /* not ours */ }
     } else if (osDrag(e)) {
       const { files, dirs } = await collectDropped(e.dataTransfer);
       startUpload(files, dirs, into);
@@ -534,11 +546,11 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
           </form>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="secondary" disabled={busy} onClick={newFile}><FilePlus size={14} aria-hidden />{tx('files-tab.newFile')}</Button>
-          <Button size="sm" variant="secondary" disabled={busy} onClick={newFolder}><FolderPlus size={14} aria-hidden />{tx('files-tab.newFolder')}</Button>
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={14} aria-hidden />{tx('files-tab.upload')}</Button>
-          {onImport && <Button size="sm" variant="secondary" disabled={busy} onClick={onImport}><PackageOpen size={14} aria-hidden />{tx('files-tab.importExistingServer')}</Button>}
-          <Button size="sm" variant="ghost" disabled={!clip || busy} onClick={() => paste()} title={clip ? `${clip.mode === 'cut' ? tx('files-tab.move') : tx('files-tab.copy')} ${plural(clip.names.length, 'item')} here` : tx('files-tab.nothingCopied')}><ClipboardPaste size={14} aria-hidden />{tx('files-tab.paste2', { value: clip ? ` (${clip.names.length})` : '' })}</Button>
+          {mayEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={newFile}><FilePlus size={14} aria-hidden />{tx('files-tab.newFile')}</Button>}
+          {mayEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={newFolder}><FolderPlus size={14} aria-hidden />{tx('files-tab.newFolder')}</Button>}
+          {mayEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => fileInput.current?.click()}><Upload size={14} aria-hidden />{tx('files-tab.upload')}</Button>}
+          {mayEdit && onImport && <Button size="sm" variant="secondary" disabled={busy} onClick={onImport}><PackageOpen size={14} aria-hidden />{tx('files-tab.importExistingServer')}</Button>}
+          {mayEdit && <Button size="sm" variant="ghost" disabled={!clip || busy} onClick={() => paste()} title={clip ? `${clip.mode === 'cut' ? tx('files-tab.move') : tx('files-tab.copy')} ${plural(clip.names.length, 'item')} here` : tx('files-tab.nothingCopied')}><ClipboardPaste size={14} aria-hidden />{tx('files-tab.paste2', { value: clip ? ` (${clip.names.length})` : '' })}</Button>}
           <Button size="sm" variant="ghost" disabled={busy} onClick={() => void showCopies()}><History size={14} aria-hidden />{tx('copies.button')}</Button>
           <Button size="icon" variant="ghost" aria-label={tx('files-tab.refresh')} title={tx('files-tab.refresh')} onClick={() => void reload()}><RefreshCw size={14} /></Button>
           <input ref={fileInput} type="file" multiple className="sr-only" aria-label={tx('files-tab.uploadFiles2')} tabIndex={-1} onChange={(e) => { pickedFiles(e.target.files); e.target.value = ''; }} />
@@ -554,10 +566,10 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
           <div className="flex h-full items-center gap-1.5 overflow-x-auto rounded-lg border border-accent/30 bg-accent/10 px-3 [&>button]:shrink-0" role="toolbar" aria-label={tx('files-tab.selectedItems')}>
             <span className="mr-1 min-w-0 truncate text-sm font-medium" aria-live="polite">{tx('files-tab.selected', { plural: plural(selNames.length, 'item'), value: selSize ? ` · ${formatBytes(selSize)}` : '' })}</span>
             <Button size="sm" variant="secondary" onClick={() => download(selNames)} aria-label={tx('files-tab.download')} title={tx('files-tab.download')}><Download size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.download')}</span></Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => zip(selNames)} aria-label={tx('files-tab.zip')} title={tx('files-tab.zip')}><Archive size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.zip')}</span></Button>
+            {mayEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => zip(selNames)} aria-label={tx('files-tab.zip')} title={tx('files-tab.zip')}><Archive size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.zip')}</span></Button>}
             <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setClip({ mode: 'copy', dir, names: selNames }); setNote(tx('files-tab.copiedOpenDestinationPaste', { plural: plural(selNames.length, 'item') })); }} aria-label={tx('files-tab.copy')} title={tx('files-tab.copy')}><Copy size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.copy')}</span></Button>
-            <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setClip({ mode: 'cut', dir, names: selNames }); setNote(tx('files-tab.readyMoveOpenDestination', { plural: plural(selNames.length, 'item') })); }} aria-label={tx('files-tab.cut')} title={tx('files-tab.cut')}><Scissors size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.cut')}</span></Button>
-            <Button size="sm" variant="danger" disabled={busy} onClick={() => del(selNames)} aria-label={tx('common.delete')} title={tx('common.delete')}><Trash2 size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('common.delete')}</span></Button>
+            {mayEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setClip({ mode: 'cut', dir, names: selNames }); setNote(tx('files-tab.readyMoveOpenDestination', { plural: plural(selNames.length, 'item') })); }} aria-label={tx('files-tab.cut')} title={tx('files-tab.cut')}><Scissors size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.cut')}</span></Button>}
+            {mayDelete && <Button size="sm" variant="danger" disabled={busy} onClick={() => del(selNames)} aria-label={tx('common.delete')} title={tx('common.delete')}><Trash2 size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('common.delete')}</span></Button>}
             <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSel(new Set())} aria-label={tx('files-tab.clear')} title={tx('files-tab.clear')}><X size={14} aria-hidden /><span className="hidden @3xl:inline">{tx('files-tab.clear')}</span></Button>
           </div>
         ) : <p className="line-clamp-2 px-1 py-1 text-sm leading-5 text-muted">{entries === null ? tx('common.loading') : tx('files-tab.selectItemsZipCopy', { plural: plural(total, 'item'), value: filter ? ` ${tx('files-tab.shown', { visible: visible.length })}` : '' })}</p>}
@@ -717,7 +729,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
                   {versions.map((v) => <option key={v.id} value={v.id}>{timeAgo(v.at)}{v.by ? ` · ${v.by}` : ''} · {formatBytes(v.size)}</option>)}
                 </select>
               )}
-              <Button size="sm" disabled={!dirty || busy} onClick={() => void save()}>{tx('common.save')}</Button><Button size="sm" variant="ghost" onClick={closeEditor}>{tx('files-tab.close')}</Button></div>
+              <Button size="sm" disabled={!mayEdit || !dirty || busy} onClick={() => void save()}>{tx('common.save')}</Button><Button size="sm" variant="ghost" onClick={closeEditor}>{tx('files-tab.close')}</Button></div>
           </div>
           {issues.length > 0 && (
             <div role="status" data-testid="editor-issues" className={cn('rounded-md border px-3 py-2 text-xs', errorCount ? 'border-danger/40 bg-danger/10 text-danger' : 'border-warn/40 bg-warn/10 text-warn')}>
@@ -725,7 +737,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
               <ul className="mt-1 space-y-0.5 font-mono">{issues.slice(0, 5).map((i, n) => <li key={n}>{tx('files-tab.line', { line: i.line, message: i.message })}</li>)}{issues.length > 5 && <li>{tx('files-tab.more2', { value: issues.length - 5 })}</li>}</ul>
             </div>
           )}
-          <CodeEditor label={open.path} issues={issues} value={open.value} language={languageFor(open.path)} onChange={(v) => setOpen((o) => (o ? { ...o, value: v } : o))} onSave={() => void save()} />
+          <CodeEditor readOnly={!mayEdit} label={open.path} issues={issues} value={open.value} language={languageFor(open.path)} onChange={(v) => setOpen((o) => (o ? { ...o, value: v } : o))} onSave={() => void save()} />
           <p className="text-xs text-muted">{tx('files-tab.ctrlCmdSSaves')}</p>
         </Card>
       )}
@@ -741,7 +753,7 @@ export function FilesTab({ server, onImport }: { server: ServerDto; onImport?: (
         </Modal>
       )}
 
-      {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.names.length ? tx('files-tab.actionsSelectedItems') : tx('files-tab.folderActions')} items={menuItems(menu.names)} onClose={() => { setMenu(null); listRef.current?.focus({ preventScroll: true }); }} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} label={menu.names.length ? tx('files-tab.actionsSelectedItems') : tx('files-tab.folderActions')} items={allowedItems(menuItems(menu.names))} onClose={() => { setMenu(null); listRef.current?.focus({ preventScroll: true }); }} />}
       {dlg?.k === 'prompt' && <PromptDialog d={dlg} onClose={() => setDlg(null)} />}
       {dlg?.k === 'confirm' && (
         <Modal title={dlg.title} onClose={() => setDlg(null)} footer={<><CancelButton onClick={() => setDlg(null)} /><Button variant={dlg.danger ? 'danger' : 'primary'} data-autofocus onClick={() => { const f = dlg.onConfirm; setDlg(null); f(); }}>{dlg.confirm}</Button></>}>{dlg.body}</Modal>

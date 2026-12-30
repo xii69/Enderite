@@ -51,7 +51,7 @@ export default function ServersPage() {
   const [sendMode, setSendMode] = useState<'command' | 'upload' | null>(null);
   const saving = useRef(false); // while an order is being saved, polling must not put the old order back
   const { can } = useAuth();
-  const canSelect = can('servers.power') || can('servers.console') || can('servers.files');
+  const canSelect = can('servers.power') || can('servers.console.command') || can('servers.files.edit');
 
   const request = useRef(0); // a slow answer for an earlier filter must not replace a newer one
   const load = useCallback(() => {
@@ -176,8 +176,8 @@ export default function ServersPage() {
         <div role="toolbar" aria-label={t('servers.bulkBar')} className="flex flex-wrap items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm" data-testid="bulk-bar">
           <span className="tabular-nums">{t('servers.selected', { n: sel.size })}</span>
           {can('servers.power') && (['start', 'stop', 'restart'] as BulkAction[]).map((a) => <Button key={a} size="sm" variant="secondary" disabled={bulk !== ''} onClick={() => void runBulk(a)}>{t(`power.${a}`)}</Button>)}
-          {can('servers.console') && <Button size="sm" variant="secondary" onClick={() => setSendMode('command')}>{t('servers.sendCommand')}</Button>}
-          {can('servers.files') && <Button size="sm" variant="secondary" onClick={() => setSendMode('upload')}>{t('servers.uploadFile')}</Button>}
+          {can('servers.console.command') && <Button size="sm" variant="secondary" onClick={() => setSendMode('command')}>{t('servers.sendCommand')}</Button>}
+          {can('servers.files.edit') && <Button size="sm" variant="secondary" onClick={() => setSendMode('upload')}>{t('servers.uploadFile')}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>{t('servers.clearSelection')}</Button>
         </div>
       )}

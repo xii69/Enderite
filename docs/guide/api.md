@@ -13,6 +13,8 @@ Everything the panel does goes through an HTTP API, and your own scripts and pro
 | **Servers** | Only the servers you tick. Such a token cannot use databases, nodes, templates or anything else that does not belong to one server. |
 | **IP addresses** | It only works from these addresses or ranges. |
 
+Permissions are finer than in 1.2.3 and older. Tokens made before keep what they could do. A script that **creates** tokens must now ask for every part it needs, for example `servers.files.edit` as well as `servers.files` to write files, or `servers.console.command` to send commands.
+
 All limits are optional, and a token without them can do what you can do. These rules always apply:
 
 - A token never has more rights than its administrator **at that moment**. Take a permission away from the administrator and their tokens lose it at once.

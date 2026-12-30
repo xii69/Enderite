@@ -12,7 +12,7 @@ interface Probe { address: string; from: string; open: boolean; ms: number | nul
 /** The join address with a copy button and a connection test made from the panel's machine (not from the internet). */
 export function AddressCard({ s }: { s: ServerDto }) {
   const { t } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const [done, setDone] = useState(false);
   const [probe, setProbe] = useState<Probe | null>(null);
   const [error, setError] = useState('');
@@ -26,7 +26,7 @@ export function AddressCard({ s }: { s: ServerDto }) {
         {done ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
       </button>
       {s.addressNote && <span className="text-xs text-muted">{s.addressNote}</span>}
-      {can('servers.view') && !s.addressNote?.startsWith('Reachable from the node itself') && (
+      {canOn(s.id, 'servers.view') && !s.addressNote?.startsWith('Reachable from the node itself') && (
         <Button size="sm" variant="secondary" disabled={busy} onClick={() => { setBusy(true); setError(''); setProbe(null); api<Probe>('POST', `/servers/${s.id}/reachability`).then(setProbe, (e: Error) => setError(e.message)).finally(() => setBusy(false)); }}>{busy ? t('address-card.testing') : t('address-card.testConnection')}</Button>
       )}
       {error && <span role="alert" className="w-full font-sans text-xs text-danger">{error}</span>}

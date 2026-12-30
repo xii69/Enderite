@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { useCallback, useEffect, useState } from 'react';
 import { Download, Trash2 } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
@@ -14,6 +15,7 @@ import { rich } from '@/lib/i18n/rich';
 
 /** The world folders of this server: download them, or delete them so Minecraft generates a new world on the next start. */
 export function WorldsTab({ server }: { server: ServerDto }) {
+  const { canOn } = useAuth();
   const { t, locale } = useT();
   const [level, setLevel] = useState<string | null>(null);
   const [worlds, setWorlds] = useState<Array<WorldFolder & { modified?: string; hasLevelDat?: boolean }> | null>(null);
@@ -71,7 +73,7 @@ export function WorldsTab({ server }: { server: ServerDto }) {
                 <p className="text-xs text-muted">{w.modified ? t('worlds-tab.lastChanged', { timeAgo: timeAgo(w.modified) }) : ''}{w.hasLevelDat === false && ` ${t('worlds-tab.noLevelDatFound')}`}</p>
                 <div className="flex flex-wrap gap-2">
                   <a className="inline-flex h-8 items-center gap-2 rounded-md border border-border bg-surface-2 px-3 text-sm hover:bg-border" href={`/api/v1/servers/${server.id}/files/download-zip?path=${encodeURIComponent(w.folder)}&name=${encodeURIComponent(w.folder)}`}><Download size={14} aria-hidden />{t('worlds-tab.download')}</a>
-                  <Button size="sm" variant="danger" disabled={!stopped || unsafe || busy} onClick={() => { setConfirm(w.folder); setTyped(''); }}><Trash2 size={14} aria-hidden />{t('worlds-tab.delete')}</Button>
+                  {canOn(server.id, 'servers.files.delete') && <Button size="sm" variant="danger" disabled={!stopped || unsafe || busy} onClick={() => { setConfirm(w.folder); setTyped(''); }}><Trash2 size={14} aria-hidden />{t('worlds-tab.delete')}</Button>}
                 </div>
                 {!stopped && <p className="text-xs text-muted">{t('worlds-tab.stopServerDeleteWorld')}</p>}
                 {confirm === w.folder && (

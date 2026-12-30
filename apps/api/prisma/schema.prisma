@@ -787,6 +787,9 @@ model NodeEnrollment {
 model AdminServerAccess {
   adminId  String
   serverId String
+  /// true: `permissions` applies on this server instead of the administrator's own server permissions
+  custom      Boolean  @default(false)
+  permissions String[] @default([])
   admin    Admin  @relation(fields: [adminId], references: [id], onDelete: Cascade)
   server   Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
 

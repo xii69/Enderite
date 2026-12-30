@@ -38,7 +38,7 @@ function Chart({ title, rows, series, format, domain, lines }: { title: string; 
 
 export function MonitoringTab({ server }: { server: ServerDto }) {
   const { t: tx } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const [range, setRange] = useUrlState<(typeof RANGES)[number]>('range', '1h', RANGES);
   const [data, setData] = useState<Metrics | null>(null);
   const [error, setError] = useState('');
@@ -64,7 +64,7 @@ export function MonitoringTab({ server }: { server: ServerDto }) {
       </div>
       <ErrorText>{error}</ErrorText>
       <PerformanceCard s={server} />
-      {can('servers.files') && <DiskCard server={server} />}
+      {canOn(server.id, 'servers.files') && <DiskCard server={server} />}
       {data && rows.length === 0 ? (
         <Card className="text-center text-sm text-muted">{tx('monitoring-tab.noSamplesRangeYet')}</Card>
       ) : !data ? <p className="text-sm text-muted">{tx('common.loading')}</p> : (

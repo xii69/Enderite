@@ -13,9 +13,9 @@ export class TemplatesController {
   @Get() list() { return this.templates.list(); }
   @Post() create(@Body() dto: CreateTemplateDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.templates.create(dto, a.adminId, req.ip ?? null); }
   @Post('from-server/:serverId') @ApiOperation({ summary: 'Capture a server\'s software, resources, JVM flags and server.properties (minus port/RCON keys) as a template. Plugins and world data are not captured. Without servers.settings the JVM flags are left out.' })
-  fromServer(@Param('serverId', ParseUUIDPipe) id: string, @Body() dto: FromServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.templates.fromServer(id, dto, a.adminId, req.ip ?? null, this.access.has(req.access!, ['servers.settings'])); }
+  fromServer(@Param('serverId', ParseUUIDPipe) id: string, @Body() dto: FromServerDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.templates.fromServer(id, dto, a.adminId, req.ip ?? null, this.access.hasOn(req.access!, id, ['servers.settings'])); }
   @Patch(':id') update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateTemplateDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.templates.update(id, dto, a.adminId, req.ip ?? null); }
   @Delete(':id') @HttpCode(204) async remove(@Param('id', ParseUUIDPipe) id: string, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { await this.templates.remove(id, a.adminId, req.ip ?? null); }
   @Post(':id/create-server') @ApiOperation({ summary: 'Create a new server from a template.' })
-  async createServer(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateFromTemplateDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return forViewer(await this.templates.createServer(id, dto, a.adminId, req.ip ?? null), this.access.has(req.access!, ['servers.settings'])); }
+  async createServer(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateFromTemplateDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return forViewer(await this.templates.createServer(id, dto, a.adminId, req.ip ?? null), req.access!.isOwner || req.access!.permissions.has('servers.settings')); }
 }

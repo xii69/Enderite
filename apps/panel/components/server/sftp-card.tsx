@@ -36,14 +36,14 @@ function Row({ label, value, copy, testId }: { label: string; value: string; cop
 /** The server's built-in SFTP account: turn it on, see how to connect, set the password, make it read-only. */
 export function SftpCard({ server }: { server: ServerDto }) {
   const { t } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const { confirm: ask } = useDialogs();
   const [info, setInfo] = useState<SftpDto | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [secret, setSecret] = useState<string | null>(null); // a generated password, shown once
   const [own, setOwn] = useState<{ pw: string; problem: string | null } | null>(null);
-  const mayEdit = can('servers.files');
+  const mayEdit = canOn(server.id, 'servers.sftp');
 
   const load = useCallback(() => {
     api<SftpDto>('GET', `/servers/${server.id}/sftp`).then((r) => { setInfo(r); setError(''); }, (e: Error) => setError(e.message));

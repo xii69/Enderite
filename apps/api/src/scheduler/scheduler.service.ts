@@ -20,11 +20,12 @@ const MAX_TASKS = 50;
 const MISSED_GRACE_MS = 5 * 60_000;
 const MIN_BACKUP_GAP_SEC = 15 * 60;
 /** A schedule is not a way around the permissions: what it does needs the same one as doing it by hand. */
-const NEEDS: Record<string, { perm: Permission; what: string }> = {
-  COMMAND: { perm: 'servers.console', what: 'send console commands' },
-  POWER: { perm: 'servers.power', what: 'start, stop or restart this server' },
-  BACKUP: { perm: 'servers.backups', what: 'make backups' },
-};
+function needOf(s: TaskStep): { perm: Permission; what: string } | null {
+  if (s.action === 'COMMAND') return { perm: 'servers.console.command', what: 'send console commands' };
+  if (s.action === 'POWER') return (s.payload as { action?: string })?.action === 'kill' ? { perm: 'servers.kill', what: 'kill this server' } : { perm: 'servers.power', what: 'start, stop or restart this server' };
+  if (s.action === 'BACKUP') return { perm: 'servers.backups', what: 'make backups' };
+  return null;
+}
 const POWER = ['start', 'stop', 'restart', 'kill'] as const;
 /** How long a power step may take until the server is running or stopped, and a backup step until the backup has finished. */
 const POWER_TIMEOUT_MS = 10 * 60_000;
@@ -181,8 +182,9 @@ export class SchedulerService implements OnModuleInit, OnApplicationBootstrap, O
 
   /** Throws unless the caller may do by hand what the steps do. */
   private async assertMay(access: Access, serverId: string, steps: readonly TaskStep[]) {
-    for (const need of new Set(steps.map((s) => NEEDS[s.action]))) {
-      if (need && (!this.access.has(access, [need.perm]) || !(await this.access.canServer(access, serverId)))) throw new ForbiddenException(`You need the permission to ${need.what} to do that with a schedule`);
+    for (const s of steps) {
+      const need = needOf(s);
+      if (need && (!this.access.hasOn(access, serverId, [need.perm]) || !(await this.access.canServer(access, serverId)))) throw new ForbiddenException(`You need the permission to ${need.what} to do that with a schedule`);
     }
   }
 
@@ -203,10 +205,10 @@ export class SchedulerService implements OnModuleInit, OnApplicationBootstrap, O
     const acc = await this.access.load(who.adminId, limits);
     if (!acc) return { reason: `Not run: the administrator who ${who.verb} this schedule no longer exists or is disabled.${again}`, key };
     const server = await this.access.canServer(acc, serverId);
-    if (!server || !this.access.has(acc, ['servers.schedules'])) return { reason: `Not run: the administrator or API key that ${who.verb} this schedule no longer has the permission to ${server ? 'manage schedules' : 'use this server'}.${again}`, key };
+    if (!server || !this.access.hasOn(acc, serverId, ['servers.schedules.edit'])) return { reason: `Not run: the administrator or API key that ${who.verb} this schedule no longer has the permission to ${server ? 'manage schedules' : 'use this server'}.${again}`, key };
     for (const s of steps) {
-      const need = NEEDS[s.action];
-      if (need && !this.access.has(acc, [need.perm])) return { reason: `Not run: the administrator or API key that ${who.verb} this schedule no longer has the permission to ${need.what}.${again}`, key };
+      const need = needOf(s);
+      if (need && !this.access.hasOn(acc, serverId, [need.perm])) return { reason: `Not run: the administrator or API key that ${who.verb} this schedule no longer has the permission to ${need.what}.${again}`, key };
     }
     return { reason: null, key };
   }

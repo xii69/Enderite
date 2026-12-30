@@ -7,6 +7,7 @@ import { timeAgo } from '@/lib/utils';
 import { useAuth } from '@/components/auth-provider';
 import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
+import { allPermissionsOf } from '@/lib/permissions';
 import { PermissionList, ServerChoice } from '@/components/permission-picker';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -33,7 +34,7 @@ export function TokensCard() {
 
   async function create(e: FormEvent) {
     e.preventDefault(); setErr('');
-    const permissions = [...f.permissions].filter((p) => me?.permissions.includes(p));
+    const permissions = [...f.permissions].filter((p) => allPermissionsOf(me).includes(p));
     if (!f.allPermissions && permissions.length === 0) { setErr(t('tokens-card.pickPermission')); return; }
     if (!f.allServers && f.serverIds.size === 0) { setErr(t('tokens-card.pickServer')); return; }
     const allowedIps = f.ips.split(/[\s,]+/).filter(Boolean);
@@ -82,7 +83,7 @@ export function TokensCard() {
             <span>{t('tokens-card.readOnly')}<span className="block text-xs text-muted">{t('tokens-card.readOnlyHelp')}</span></span></label>
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.allPermissions} onChange={(e) => setF({ ...f, allPermissions: e.target.checked })} />{t('tokens-card.allPermissions')}</label>
-            {!f.allPermissions && <PermissionList value={f.permissions} onChange={(permissions) => setF({ ...f, permissions })} mine={me?.permissions ?? []} />}
+            {!f.allPermissions && <PermissionList value={f.permissions} onChange={(permissions) => setF({ ...f, permissions })} mine={allPermissionsOf(me)} />}
           </div>
           <div>
             <ServerChoice all={f.allServers} ids={f.serverIds} allLabel={t('tokens-card.allServers')} servers={servers} onAll={(allServers) => setF({ ...f, allServers })} onIds={(serverIds) => setF({ ...f, serverIds })} />

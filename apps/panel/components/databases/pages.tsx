@@ -215,6 +215,7 @@ export function DatabaseDetailPage({ kind, id }: { kind: DbKindName; id: string 
   const [names, setNames] = useState<string[]>([]);
   const manage = can(kind === 'MARIADB' ? 'databases.manage' : 'redis.manage');
   const query = can(kind === 'MARIADB' ? 'databases.query' : 'redis.query');
+  const write = can(kind === 'MARIADB' ? 'databases.edit' : 'redis.edit');
   // Names offered when picking what to back up or schedule.
   useEffect(() => {
     if (inst?.state !== 'RUNNING' || !manage) return;
@@ -225,8 +226,8 @@ export function DatabaseDetailPage({ kind, id }: { kind: DbKindName; id: string 
 
   if (!inst) return <div className="mx-auto max-w-5xl">{error ? <ErrorText>{error}</ErrorText> : <p className="text-sm text-muted">{tx('common.loading')}</p>}</div>;
   const tabs: [Tab, string, boolean][] = kind === 'MARIADB'
-    ? [['databases', tx('db-pages.databasesUsers'), true], ['data', tx('db-pages.data'), query], ['sql', tx('db-pages.sqlConsole'), query], ['import', tx('db-pages.importExport'), manage], ['backups', tx('db-pages.backups'), manage], ['connect', tx('db-pages.connect'), true], ['logs', tx('db-pages.logs'), manage && inst.hosting === 'MANAGED'], ['settings', tx('db-pages.settings'), manage]]
-    : [['info', tx('db-pages.overview'), true], ['keys', tx('db-pages.keys'), query], ['console', tx('db-pages.console'), query], ['import', tx('db-pages.importExport'), manage], ['backups', tx('db-pages.backups'), manage], ['connect', tx('db-pages.connect'), true], ['logs', tx('db-pages.logs'), manage && inst.hosting === 'MANAGED'], ['settings', tx('db-pages.settings'), manage]];
+    ? [['databases', tx('db-pages.databasesUsers'), true], ['data', tx('db-pages.data'), query], ['sql', tx('db-pages.sqlConsole'), write], ['import', tx('db-pages.importExport'), manage], ['backups', tx('db-pages.backups'), manage], ['connect', tx('db-pages.connect'), true], ['logs', tx('db-pages.logs'), manage && inst.hosting === 'MANAGED'], ['settings', tx('db-pages.settings'), manage]]
+    : [['info', tx('db-pages.overview'), true], ['keys', tx('db-pages.keys'), query], ['console', tx('db-pages.console'), write], ['import', tx('db-pages.importExport'), manage], ['backups', tx('db-pages.backups'), manage], ['connect', tx('db-pages.connect'), true], ['logs', tx('db-pages.logs'), manage && inst.hosting === 'MANAGED'], ['settings', tx('db-pages.settings'), manage]];
   const visible = tabs.filter((t) => t[2]);
   const current = visible.some((t) => t[0] === tab) ? tab : visible[0]?.[0];
   const afterTask = () => { void reloadTasks(); };

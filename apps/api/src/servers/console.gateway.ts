@@ -1,4 +1,5 @@
 import { HttpAdapterHost } from '@nestjs/core';
+import type { Permission } from '@enderite/shared';
 import { HttpException, Inject, Injectable, Logger, OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import { STATUS_CODES, type IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
@@ -139,7 +140,7 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
    * A console stays open for hours, so the credential and the permission are checked again while it runs: signing out,
    * revoking the token, disabling the administrator, taking the server away or no longer allowing the address closes it within seconds.
    */
-  async stillAllowed(who: Who, serverId: string): Promise<boolean> {
+  async stillAllowed(who: Who, serverId: string, need: Permission = 'servers.console'): Promise<boolean> {
     const now = new Date();
     if (who.ip !== undefined && !(await this.ipPolicy.allows(who.ip, `/api/v1/servers/${serverId}/console`, null))) return false;
     let key: KeyLimits | null = null;
@@ -151,7 +152,7 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
       if (!key) return false;
     } else return false;
     const acc = await this.access.load(who.adminId, key);
-    return !!acc && this.access.has(acc, ['servers.console']) && (await this.access.canServer(acc, serverId));
+    return !!acc && this.access.hasOn(acc, serverId, [need]) && (await this.access.canServer(acc, serverId));
   }
 
   private ipOf(req: IncomingMessage): string | null {
@@ -174,7 +175,7 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
       const server = await this.prisma.server.findUnique({ where: { id }, select: { id: true } });
       if (!server) return this.reject(socket, 404, 'Not Found');
       const acc = await this.access.load(who.adminId, who.key ?? null);
-      if (!acc || !this.access.has(acc, ['servers.console']) || !(await this.access.canServer(acc, id))) return this.reject(socket, 403, 'Forbidden');
+      if (!acc || !this.access.hasOn(acc, id, ['servers.console']) || !(await this.access.canServer(acc, id))) return this.reject(socket, 403, 'Forbidden');
       if (this.wss.clients.size >= MAX_TOTAL || (this.perServer.get(id) ?? 0) >= MAX_PER_SERVER) return this.reject(socket, 429, 'Too Many Requests');
       this.wss.handleUpgrade(req, socket, head, (ws) => this.attach(ws, id, who, ip, parseHistory(req.url ?? '')));
     } catch (e) {
@@ -224,7 +225,7 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
       if (tokens < 1) return send({ type: 'error', message: 'Too many commands; slow down' });
       tokens -= 1;
       const command = msg.command;
-      void recheck(2000).then((ok) => { if (ok) return withActingKey(who.key && { id: who.key.id, name: who.key.name }, () => this.servers.sendCommand(serverId, command, who.adminId, ip)); }).catch((e: Error) => send({ type: 'error', message: e.message }));
+      void recheck(2000).then(async (ok) => { if (!ok) return; if (!(await this.stillAllowed(who, serverId, 'servers.console.command'))) return send({ type: 'error', message: 'You may read this console but not send commands' }); return withActingKey(who.key && { id: who.key.id, name: who.key.name }, () => this.servers.sendCommand(serverId, command, who.adminId, ip)); }).catch((e: Error) => send({ type: 'error', message: e.message }));
     });
 
     send({ type: 'ready' });

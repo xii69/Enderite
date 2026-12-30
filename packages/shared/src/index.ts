@@ -46,24 +46,39 @@ export const PERMISSIONS = [
   ['servers.view', 'See servers (all, or only those granted)'],
   ['servers.create', 'Create servers and use templates and the software catalogue'],
   ['servers.delete', 'Delete servers'],
-  ['servers.power', 'Start, stop, restart and kill servers'],
-  ['servers.console', 'Read the console and send commands'],
-  ['servers.files', 'Browse, edit, upload and delete files'],
+  ['servers.transfer', 'Move a server to another node'],
+  ['servers.console', 'Read the console and logs, and see the player lists'],
+  ['servers.console.command', 'Send console commands, profile the server and share its logs'],
+  ['servers.players', 'Change the whitelist, operators and bans'],
+  ['servers.power', 'Start, stop and restart servers'],
+  ['servers.kill', 'Force stop (kill) a server'],
+  ['servers.files', 'Browse, read, search and download files'],
+  ['servers.files.edit', 'Create, change, upload, move and unpack files'],
+  ['servers.files.delete', 'Delete files and saved file copies'],
+  ['servers.sftp', 'See and change the SFTP login, which can read, change and delete every file'],
   ['servers.import', 'Import existing server files from the node\'s import folder'],
   ['servers.shell', 'Run shell commands in the folder of a Java app (can use the network; full control of the app\'s files)'],
-  ['servers.settings', 'Change settings, software version, ports and networks'],
-  ['servers.plugins', 'Install, update and remove plugins'],
-  ['servers.backups', 'Create, restore, download and delete backups'],
-  ['servers.transfer', 'Move a server to another node'],
-  ['servers.schedules', 'Manage scheduled tasks'],
+  ['servers.backups', 'See backups and make new ones'],
+  ['servers.backups.restore', 'Restore backups'],
+  ['servers.backups.download', 'Download backups (they contain the server\'s files)'],
+  ['servers.backups.delete', 'Delete and lock backups and change how long they are kept'],
+  ['servers.plugins', 'See installed plugins and search for new ones'],
+  ['servers.plugins.manage', 'Install, update and remove plugins and modpacks (plugins run code on the server)'],
+  ['servers.schedules', 'See scheduled tasks'],
+  ['servers.schedules.edit', 'Create, change, run and delete scheduled tasks'],
+  ['servers.settings', 'Change server settings, including startup options and the start command'],
+  ['servers.software', 'Change the server software and version, and upload a server jar'],
+  ['servers.network', 'Change ports and networks of a server'],
   ['nodes.view', 'See nodes and their resource usage'],
   ['nodes.manage', 'Add, edit, cordon and remove nodes; rotate secrets; enrol nodes'],
   ['networks.manage', 'Manage Docker networks and the port overview'],
   ['java.manage', 'Download, update and remove Java runtimes on nodes'],
+  ['databases.query', 'Browse tables and data in MariaDB databases'],
+  ['databases.edit', 'Change data and run SQL in MariaDB databases'],
   ['databases.manage', 'Create, import, back up and delete MariaDB instances, databases and users'],
-  ['databases.query', 'Browse and edit data and run SQL in MariaDB databases'],
+  ['redis.query', 'Browse Redis keys'],
+  ['redis.edit', 'Change Redis keys and run commands'],
   ['redis.manage', 'Create, import and delete Redis instances'],
-  ['redis.query', 'Browse and edit Redis keys and run commands'],
   ['templates.manage', 'Create, edit and delete templates'],
   ['backups.destinations', 'Manage S3 backup destinations'],
   ['alerts.manage', 'Manage alert channels and rules'],
@@ -73,6 +88,28 @@ export const PERMISSIONS = [
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number][0];
 export const ALL_PERMISSIONS: readonly Permission[] = PERMISSIONS.map(([k]) => k);
+
+/** The permissions that can differ from one server to another. Creating servers is not about a particular one. */
+export const SERVER_PERMISSIONS: readonly Permission[] = ALL_PERMISSIONS.filter((p) => p.startsWith('servers.') && p !== 'servers.create');
+
+/** A permission that is of little use without another one; choosing it in the panel chooses both. */
+export const PERMISSION_BASE: Partial<Record<Permission, Permission>> = {
+  'servers.console.command': 'servers.console',
+  'servers.players': 'servers.console',
+  'servers.kill': 'servers.power',
+  'servers.files.edit': 'servers.files',
+  'servers.files.delete': 'servers.files',
+  'servers.backups.restore': 'servers.backups',
+  'servers.backups.download': 'servers.backups',
+  'servers.backups.delete': 'servers.backups',
+  'servers.plugins.manage': 'servers.plugins',
+  'servers.schedules.edit': 'servers.schedules',
+  'databases.edit': 'databases.query',
+  'redis.edit': 'redis.query',
+};
+
+/** Permissions that let somebody read a server's files, directly or by running code on it, even without `servers.files`. */
+export const FILE_ACCESS_PERMISSIONS: readonly Permission[] = ['servers.sftp', 'servers.shell', 'servers.backups.download', 'servers.plugins.manage', 'servers.software', 'servers.settings', 'servers.import'];
 
 export interface AdminAccountDto {
   id: string;
@@ -85,6 +122,8 @@ export interface AdminAccountDto {
   roleId: string | null;
   allServers: boolean;
   serverIds: string[];
+  /** Chosen servers on which this administrator has these permissions instead of the ones above. */
+  serverPermissions: Record<string, Permission[]>;
   /** false: database permissions reach only the MariaDB and Redis instances in databaseIds. */
   allDatabases: boolean;
   databaseIds: string[];

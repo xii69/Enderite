@@ -18,9 +18,9 @@ const tpsTone = (v: number) => (v >= 19 ? 'text-ok' : v >= 15 ? 'text-warn' : 't
 /** Memory-limit advice from stored samples, a TPS/MSPT measurement taken from the server's own console, and spark profiling. */
 export function PerformanceCard({ s }: { s: ServerDto }) {
   const { t: tx } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const running = s.state === 'RUNNING';
-  const canConsole = can('servers.console');
+  const canConsole = canOn(s.id, 'servers.console.command');
   const [advice, setAdvice] = useState<Advice | null>(null);
   const [reading, setReading] = useState<Reading | null>(null);
   const [prof, setProf] = useState<Profiler | null>(null);

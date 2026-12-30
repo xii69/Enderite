@@ -37,7 +37,7 @@ Each instance has backups and cron schedules (at most hourly) with retention, lo
 Backups are plain files on the panel machine (`/var/lib/enderite/db-backups` by default): copy that folder off the machine as well.
 
 ## Permissions
-`databases.manage` / `databases.query` and `redis.manage` / `redis.query`. Only the owner has them until you grant them to others.
+`databases.query` (browse), `databases.edit` (change data, run SQL) and `databases.manage`; the same three for `redis`. Only the owner has them until you grant them to others.
 
 ## Related
 

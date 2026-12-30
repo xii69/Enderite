@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { History, Pencil, Play, Square, Trash2 } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
@@ -17,6 +18,8 @@ import { useT } from '@/components/appearance-provider';
 interface Hist { at: string; success: boolean; metadata: { status?: string; error?: string; player?: string } }
 
 export function SchedulesTab({ server }: { server: ServerDto }) {
+  const { canOn } = useAuth();
+  const mayEdit = canOn(server.id, 'servers.schedules.edit');
   const { confirm: ask } = useDialogs();
   const { t, locale } = useT();
   const [tasks, setTasks] = useState<TaskDto[] | null>(null);
@@ -73,7 +76,7 @@ export function SchedulesTab({ server }: { server: ServerDto }) {
   return (
     <div className="space-y-4">
       <ErrorText>{error}</ErrorText>
-      <Card><form onSubmit={submit} className="space-y-4" aria-label={editing ? t('sched.formEdit') : t('sched.formNew')} data-testid="task-form" data-editing={editing?.id ?? ''}>
+      {mayEdit && <Card><form onSubmit={submit} className="space-y-4" aria-label={editing ? t('sched.formEdit') : t('sched.formNew')} data-testid="task-form" data-editing={editing?.id ?? ''}>
         <CardTitle>{editing ? t('sched.editTitle', { name: editing.name }) : t('sched.newTitle')}</CardTitle>
         <ScheduleFields f={f} setF={setF} server={server} dests={dests} nameInput={nameInput} />
         <div className="flex flex-wrap items-center gap-2">
@@ -81,7 +84,7 @@ export function SchedulesTab({ server }: { server: ServerDto }) {
           {editing && <Button type="button" variant="secondary" onClick={stopEdit}>{t('sched.cancelEdit')}</Button>}
           <span className="text-xs text-muted">{t('sched.note')}</span>
         </div>
-      </form></Card>
+      </form></Card>}
 
       <Card className="space-y-2"><CardTitle>{t('sched.list')}</CardTitle>
         {tasks === null ? <p className="text-sm text-muted">{t('common.loading')}</p> : tasks.length === 0 ? <p className="text-sm text-muted">{t('sched.empty')}</p> : (
@@ -92,12 +95,12 @@ export function SchedulesTab({ server }: { server: ServerDto }) {
                 {task.trigger === 'SCHEDULE' ? <><code className="rounded bg-surface-2 px-1.5 text-xs">{task.cron}</code><span className="text-xs text-muted">{task.timezone}</span></> : <span className="rounded bg-accent/10 px-1.5 py-0.5 text-xs text-accent">{t(`steps.on.${task.trigger}`)}</span>}
                 <span className={cn('rounded px-1.5 py-0.5 text-[10px]', task.enabled ? 'bg-ok/15 text-ok' : 'bg-surface-2 text-muted')}>{task.enabled ? t('common.enabled') : t('common.paused')}</span>
                 <span className="ms-auto flex flex-wrap gap-1.5">
-                  {task.running ? <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `${base}/${task.id}/cancel`, {}))} aria-label={t('steps.stopLabel', { name: task.name })}><Square size={13} aria-hidden /> {t('steps.stop')}</Button>
-                    : <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `${base}/${task.id}/run`, {}))} aria-label={t('sched.runNowLabel', { name: task.name })}><Play size={13} aria-hidden /> {t('sched.runNow')}</Button>}
-                  {isEditable(task) && <Button size="sm" variant="secondary" onClick={() => { if (task.id !== editId) setEditId(task.id); }} aria-label={t('sched.edit', { name: task.name })}><Pencil size={13} aria-hidden /> {t('common.edit')}</Button>}
-                  <Button size="sm" variant="secondary" onClick={() => void act(() => api('PATCH', `${base}/${task.id}`, { enabled: !task.enabled }))}>{task.enabled ? t('sched.pause') : t('sched.resume')}</Button>
+                  {mayEdit && (task.running ? <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `${base}/${task.id}/cancel`, {}))} aria-label={t('steps.stopLabel', { name: task.name })}><Square size={13} aria-hidden /> {t('steps.stop')}</Button>
+                    : <Button size="sm" variant="secondary" onClick={() => void act(() => api('POST', `${base}/${task.id}/run`, {}))} aria-label={t('sched.runNowLabel', { name: task.name })}><Play size={13} aria-hidden /> {t('sched.runNow')}</Button>)}
+                  {mayEdit && isEditable(task) && <Button size="sm" variant="secondary" onClick={() => { if (task.id !== editId) setEditId(task.id); }} aria-label={t('sched.edit', { name: task.name })}><Pencil size={13} aria-hidden /> {t('common.edit')}</Button>}
+                  {mayEdit && <Button size="sm" variant="secondary" onClick={() => void act(() => api('PATCH', `${base}/${task.id}`, { enabled: !task.enabled }))}>{task.enabled ? t('sched.pause') : t('sched.resume')}</Button>}
                   <Button size="sm" variant="secondary" onClick={() => void showHistory(task.id)} aria-label={t('sched.history', { name: task.name })}><History size={13} aria-hidden /></Button>
-                  <Button size="sm" variant="danger" onClick={() => void ask({ title: t('sched.deleteTitle'), body: `“${task.name}”`, confirm: t('common.delete'), danger: true }).then((yes) => { if (yes) { if (editing?.id === task.id) stopEdit(); void act(() => api('DELETE', `${base}/${task.id}`)); } })} aria-label={t('sched.delete', { name: task.name })}><Trash2 size={13} aria-hidden /></Button>
+                  {mayEdit && <Button size="sm" variant="danger" onClick={() => void ask({ title: t('sched.deleteTitle'), body: `“${task.name}”`, confirm: t('common.delete'), danger: true }).then((yes) => { if (yes) { if (editing?.id === task.id) stopEdit(); void act(() => api('DELETE', `${base}/${task.id}`)); } })} aria-label={t('sched.delete', { name: task.name })}><Trash2 size={13} aria-hidden /></Button>}
                 </span>
               </div>
               {task.running && <p role="status" className="text-xs text-accent">{task.running.phase === 'empty' ? t('steps.waitingEmpty') : t('steps.running', { step: task.running.step, total: task.running.total })}</p>}

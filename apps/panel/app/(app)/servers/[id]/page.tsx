@@ -96,7 +96,7 @@ function Overview({ s }: { s: ServerDto }) {
 
 function StartupCard({ s, reload, onError }: { s: ServerDto; reload: () => void; onError: (m: string) => void }) {
   const { t } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const stopped = ['OFFLINE', 'CRASHED', 'ERROR'].includes(s.state);
   const [runtimes, setRuntimes] = useState<JavaRuntimeDto[]>([]);
   const [jars, setJars] = useState<string[] | null>(null);
@@ -128,7 +128,7 @@ function StartupCard({ s, reload, onError }: { s: ServerDto; reload: () => void;
       <CardTitle>{t('server-page.startup')}</CardTitle>
       <form onSubmit={(e) => void save(e)} className="grid gap-3 md:grid-cols-2">
         <div><Label htmlFor="st-java">{t('server-page.java')}</Label>
-          <select id="st-java" className={SELECT} disabled={!stopped || !can('servers.settings')} value={f.runtime} onChange={(e) => setF({ ...f, runtime: e.target.value })}>
+          <select id="st-java" className={SELECT} disabled={!stopped || !canOn(s.id, 'servers.settings')} value={f.runtime} onChange={(e) => setF({ ...f, runtime: e.target.value })}>
             <option value="">{isApp(s.software) ? t('server-page.stockJava', { javaVersion: f.javaVersion }) : t('server-page.defaultStockJavaMinecraft')}</option>
             {current && <option value={current.id}>{t('server-page.available', { runtimeLabel: runtimeLabel(current) })}</option>}
             {options.map((r) => <option key={r.id} value={r.id}>{runtimeLabel(r)}</option>)}
@@ -137,17 +137,17 @@ function StartupCard({ s, reload, onError }: { s: ServerDto; reload: () => void;
           {warnJava && <p role="status" className="mt-1 text-xs text-warn">{warnJava}</p>}</div>
         {isApp(s.software) && (
           <div><Label htmlFor="st-jv">{t('server-page.stockJavaVersion')}</Label>
-            <select id="st-jv" className={SELECT} disabled={!stopped || !can('servers.settings') || !!f.runtime} value={f.javaVersion} onChange={(e) => setF({ ...f, javaVersion: e.target.value })}>
+            <select id="st-jv" className={SELECT} disabled={!stopped || !canOn(s.id, 'servers.settings') || !!f.runtime} value={f.javaVersion} onChange={(e) => setF({ ...f, javaVersion: e.target.value })}>
               {JAVA_CHOICES.map((j) => <option key={j} value={j}>{t('server-page.java2', { j })}</option>)}</select>
             <p className="mt-1 text-xs text-muted">{t('server-page.usedWhenNoInstalled')}</p></div>
         )}
         <div><Label htmlFor="st-jar">{t('server-page.serverJar')}</Label>
           {jars ? (
-            <select id="st-jar" className={SELECT} disabled={!stopped || !can('servers.settings')} value={f.jar} onChange={(e) => setF({ ...f, jar: e.target.value })}>
+            <select id="st-jar" className={SELECT} disabled={!stopped || !canOn(s.id, 'servers.settings')} value={f.jar} onChange={(e) => setF({ ...f, jar: e.target.value })}>
               {jarChoices.map((j) => <option key={j} value={j}>{j}</option>)}</select>
           ) : <Input id="st-jar" className="font-mono" disabled={!stopped} value={f.jar} onChange={(e) => setF({ ...f, jar: e.target.value })} />}
           <p className="mt-1 text-xs text-muted">{t('server-page.anyJarServerFolder')}</p></div>
-        {!isApp(s.software) && <div className="md:col-span-2"><Label htmlFor="st-ver">{t('server-page.recordedVersion')}</Label><Input id="st-ver" className="max-w-xs font-mono" disabled={!can('servers.settings')} value={f.version} onChange={(e) => setF({ ...f, version: e.target.value })} />
+        {!isApp(s.software) && <div className="md:col-span-2"><Label htmlFor="st-ver">{t('server-page.recordedVersion')}</Label><Input id="st-ver" className="max-w-xs font-mono" disabled={!canOn(s.id, 'servers.settings')} value={f.version} onChange={(e) => setF({ ...f, version: e.target.value })} />
           <p className="mt-1 text-xs text-muted">{t('server-page.whatEnderiteRecordsServer')}</p></div>}
         {s.startSettingsHidden ? <p className="text-xs text-muted md:col-span-2">{t('health-card.startSettingsHidden')}</p> : (<>
           <div><Label htmlFor="st-flags">{t('server-page.jvmFlags')}</Label><Input id="st-flags" className="font-mono" disabled={!stopped} value={f.flags} onChange={(e) => setF({ ...f, flags: e.target.value })} placeholder="-XX:+UseG1GC" /></div>
@@ -155,11 +155,11 @@ function StartupCard({ s, reload, onError }: { s: ServerDto; reload: () => void;
         </>)}
         {!isApp(s.software) && (
           <div className="md:col-span-2"><Label htmlFor="st-ready">{t('server-page.readyPatternOptional')}</Label>
-            <Input id="st-ready" className="max-w-xl font-mono" disabled={!stopped || !can('servers.settings') || !s.readyPatternSupported} value={f.ready} onChange={(e) => setF({ ...f, ready: e.target.value })} placeholder="Done \(" />
+            <Input id="st-ready" className="max-w-xl font-mono" disabled={!stopped || !canOn(s.id, 'servers.settings') || !s.readyPatternSupported} value={f.ready} onChange={(e) => setF({ ...f, ready: e.target.value })} placeholder="Done \(" />
             <p className="mt-1 text-xs text-muted">{s.readyPatternSupported ? t('server-page.regularExpressionConsoleLine') : t('server-page.daemonNodeTooOld')}</p></div>
         )}
         <div className="md:col-span-2 flex items-center gap-3">
-          <Button type="submit" size="sm" disabled={!stopped || busy || !dirty || !can('servers.settings')}>{t('server-page.saveStartupSettings')}</Button>
+          <Button type="submit" size="sm" disabled={!stopped || busy || !dirty || !canOn(s.id, 'servers.settings')}>{t('server-page.saveStartupSettings')}</Button>
           {!stopped && <span className="text-xs text-muted">{t('server-page.stopServerChangeThese')}</span>}
           {note && <span className="text-xs text-ok" role="status">{note}</span>}
         </div>
@@ -172,6 +172,8 @@ function StartupCard({ s, reload, onError }: { s: ServerDto; reload: () => void;
 function Installation({ s, reload, onError, onImport }: { s: ServerDto; reload: () => void; onError: (m: string) => void; onImport?: () => void }) {
   const { t } = useT();
   const { confirm: ask } = useDialogs();
+  const { canOn } = useAuth();
+  const maySoftware = canOn(s.id, 'servers.software');
   const [hist, setHist] = useState<InstallationDto[]>([]);
   const [versions, setVersions] = useState<VersionInfoDto[]>([]);
   const [builds, setBuilds] = useState<BuildInfoDto[]>([]);
@@ -212,14 +214,14 @@ function Installation({ s, reload, onError, onImport }: { s: ServerDto; reload: 
         <CardTitle>{t('server-page.software')}</CardTitle>
         {!stopped && <p className="text-sm text-muted">{t('server-page.stopServerChangeIts')}</p>}
         <div className="flex flex-wrap gap-2">
-          {!isApp(s.software) && <Button variant="secondary" size="sm" disabled={!stopped || busy} onClick={() => void ask({ title: t('server-page.reDownloadCurrentVersion'), body: t('server-page.existingJarKeptServer'), confirm: t('server-page.reDownload') }).then((yes) => { if (yes) void run({ action: 'reinstall' }); })}>{t('server-page.reinstallCurrentVersion')}</Button>}
-          <label className={cn('inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-surface-2 px-3 text-sm', (!stopped || busy) && 'pointer-events-none opacity-50')}>{t('server-page.uploadCustomJar')}<input type="file" accept=".jar" className="sr-only" disabled={!stopped || busy} onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
+          {!isApp(s.software) && <Button variant="secondary" size="sm" disabled={!stopped || busy || !maySoftware} onClick={() => void ask({ title: t('server-page.reDownloadCurrentVersion'), body: t('server-page.existingJarKeptServer'), confirm: t('server-page.reDownload') }).then((yes) => { if (yes) void run({ action: 'reinstall' }); })}>{t('server-page.reinstallCurrentVersion')}</Button>}
+          <label className={cn('inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-surface-2 px-3 text-sm', (!stopped || busy || !maySoftware) && 'pointer-events-none opacity-50')}>{t('server-page.uploadCustomJar')}<input type="file" accept=".jar" className="sr-only" disabled={!stopped || busy || !maySoftware} onChange={(e) => { void onFile(e.target.files?.[0]); e.target.value = ''; }} />
           </label>
           {onImport && <Button variant="secondary" size="sm" disabled={!stopped || busy} onClick={onImport}>{t('server-page.importExistingFiles')}</Button>}
         </div>
         <p className="text-xs text-muted">{t('server-page.uploadedJarsCannotChecksum')}</p>
       </Card>
-      {!isApp(s.software) && <UpdateAssistant s={s} stopped={stopped} busy={busy} update={run} reload={reload} onError={onError} />}
+      {maySoftware && !isApp(s.software) && <UpdateAssistant s={s} stopped={stopped} busy={busy} update={run} reload={reload} onError={onError} />}
       {s.software !== 'SPIGOT' && !isApp(s.software) && (
         <Card className="space-y-3">
           <CardTitle>{t('server-page.changeVersion')}</CardTitle>
@@ -233,7 +235,7 @@ function Installation({ s, reload, onError, onImport }: { s: ServerDto; reload: 
                 <option value="">{t('server-page.newestStable')}</option>{builds.map((b) => <option key={b.id} value={b.id}>{buildLabel(b)}</option>)}</select></div>}
           </div>
           <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1" checked={ack} onChange={(e) => setAck(e.target.checked)} /><span>{t('server-page.skipAutomaticBackupRecommended')}</span></label>
-          <Button size="sm" disabled={!stopped || busy} onClick={() => void run({ action: 'update', mcVersion: target.mcVersion, ...(target.buildId ? { buildId: target.buildId } : {}), ...(ack ? { acknowledgeNoBackup: true } : { backupFirst: true }) })}>{ack ? t('server-page.update') : t('server-page.backUpUpdate')}</Button>
+          <Button size="sm" disabled={!stopped || busy || !maySoftware} onClick={() => void run({ action: 'update', mcVersion: target.mcVersion, ...(target.buildId ? { buildId: target.buildId } : {}), ...(ack ? { acknowledgeNoBackup: true } : { backupFirst: true }) })}>{ack ? t('server-page.update') : t('server-page.backUpUpdate')}</Button>
         </Card>
       )}
       <Card className="space-y-2 xl:col-span-2"><CardTitle>{t('server-page.history')}</CardTitle>
@@ -275,7 +277,7 @@ function Settings({ s, reload, onError }: { s: ServerDto; reload: () => void; on
   const { t: tx } = useT();
   const { confirm: ask } = useDialogs();
   const router = useRouter();
-  const { can } = useAuth();
+  const { can, canOn } = useAuth();
   const stopped = ['OFFLINE', 'CRASHED', 'ERROR'].includes(s.state);
   const [f, setF] = useState({ name: s.name, description: s.description ?? '', memoryMb: String(s.memoryMb), cpuPercent: String(s.cpuPercent), diskMb: String(s.diskMb) });
   const [mc, setMc] = useState<MemoryChoice>({ heapMode: s.heapMode, heapValue: s.heapValue == null ? '' : String(s.heapValue), flagPreset: s.flagPreset });
@@ -318,7 +320,7 @@ function Settings({ s, reload, onError }: { s: ServerDto; reload: () => void; on
         {!stopped && <p className="text-xs text-muted md:col-span-3">{tx('server-page.resourceLimitsOnlyChanged')}</p>}
         <div className="flex items-center gap-3 md:col-span-3"><Button type="submit">{tx('common.save')}</Button>{saved && <span role="status" className="text-sm text-ok">{tx('server-page.saved')}</span>}</div>
       </form></Card>
-      <ServerIconCard s={s} reload={reload} />
+      {canOn(s.id, 'servers.files.edit') && <ServerIconCard s={s} reload={reload} />}
       <TagsCard s={s} reload={reload} />
       {!s.startSettingsHidden && <EnvironmentCard s={s} disabled={!stopped} reload={reload} onError={onError} />}
       <Card><form onSubmit={saveCrash} className="grid gap-4 md:grid-cols-4" aria-label={tx('server-page.crashRecovery')}>
@@ -329,17 +331,17 @@ function Settings({ s, reload, onError }: { s: ServerDto; reload: () => void; on
         <div><Label htmlFor="cm">{tx('server-page.longestDelayS')}</Label><Input id="cm" type="number" min={1} max={86400} disabled={crash.policy === 'NEVER'} value={crash.max} onChange={(e) => setCrash({ ...crash, max: e.target.value })} /></div>
         <div className="flex items-center gap-3 md:col-span-4"><Button type="submit">{tx('common.save')}</Button>{crashSaved && <span role="status" className="text-sm text-ok">{tx('server-page.saved')}</span>}</div>
       </form></Card>
-      <Card><form onSubmit={saveTemplate} className="flex flex-wrap items-end gap-3" aria-label={tx('server-page.saveTemplate')}>
+      {can('templates.manage') && <Card><form onSubmit={saveTemplate} className="flex flex-wrap items-end gap-3" aria-label={tx('server-page.saveTemplate')}>
         <div className="min-w-56 flex-1"><Label htmlFor="tn">{tx('server-page.saveTemplate')}</Label><Input id="tn" required maxLength={64} placeholder={tx('server-page.templateName')} value={tpl} onChange={(e) => setTpl(e.target.value)} /></div>
         <Button type="submit" variant="secondary">{tx('server-page.saveTemplate2')}</Button>{tplDone && <span role="status" className="text-sm text-ok">{tplDone}</span>}
         <p className="w-full text-xs text-muted">{tx('server-page.capturesSoftwareVersionResources')}</p>
-      </form></Card>
-      {can('servers.transfer') && <TransferCard s={s} stopped={stopped} reload={reload} />}
-      <Card className="space-y-3 border-danger/30"><CardTitle className="text-danger">{tx('server-page.dangerZone')}</CardTitle>
+      </form></Card>}
+      {canOn(s.id, 'servers.transfer') && <TransferCard s={s} stopped={stopped} reload={reload} />}
+      {canOn(s.id, 'servers.delete') && <Card className="space-y-3 border-danger/30"><CardTitle className="text-danger">{tx('server-page.dangerZone')}</CardTitle>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={deleteData} onChange={(e) => setDeleteData(e.target.checked)} />{tx('server-page.alsoPermanentlyDeleteServer')}</label>
         <Button variant="danger" size="sm" disabled={!stopped} onClick={() => void remove()}>{tx('server-page.deleteServer2')}</Button>
         {!stopped && <p className="text-xs text-muted">{tx('server-page.stopServerBeforeDeleting')}</p>}
-      </Card>
+      </Card>}
     </div>
   );
 }
@@ -370,9 +372,9 @@ export default function ServerPage() {
   useEffect(() => { if (serverName) document.title = `${serverName} · Enderite`; }, [serverName]);
   const rawTab = urlp.get('tab');
   // without ?tab= the page opens the section this administrator chose in Settings (Overview when none, or when it is not available here)
-  const { can } = useAuth();
+  const { can, canOn } = useAuth();
   const mine = useAppearance().account?.defaultTab;
-  const { tab, home } = resolveTab(rawTab, mine, s?.software ?? 'PAPER', (x) => !s || can(TAB_PERM[x]));
+  const { tab, home } = resolveTab(rawTab, mine, s?.software ?? 'PAPER', (x) => !s || canOn(s.id, TAB_PERM[x]));
   // the tab lives in the URL so the browser's back button steps between tabs and folders instead of leaving the server
   const [cloning, setCloning] = useState(false);
   const setTab = (t: Tab) => { if (t !== tab) urlp.only({ tab: t === home ? null : t }); };
@@ -380,7 +382,7 @@ export default function ServerPage() {
   const [missing, setMissing] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const wantsImport = urlp.get('import') === '1';
-  const importAllowed = can('servers.import');
+  const importAllowed = canOn(id, 'servers.import');
   const importReady = !!s && ['OFFLINE', 'CRASHED', 'ERROR'].includes(s.state);
   // the create form sends you here with ?import=1; the dialog opens as soon as the installation is done
   useEffect(() => { if (wantsImport && importAllowed && importReady) { setImportOpen(true); setParam({ import: null }, 'replace'); } }, [wantsImport, importAllowed, importReady, setParam]);
@@ -402,24 +404,24 @@ export default function ServerPage() {
           {s.description && <p className="mt-1 text-sm text-muted">{s.description}</p>}</div>
         <div className="flex items-start gap-2">
         {can('servers.create') && <Button size="sm" variant="secondary" onClick={() => setCloning(true)}><Copy size={14} aria-hidden />{tx('server-page.clone')}</Button>}
-        {can('servers.power') && <div className="hidden lg:block"><PowerButtons server={s} onDone={() => void load()} onError={setError} /></div>}
+        {canOn(s.id, 'servers.power', 'servers.kill') && <div className="hidden lg:block"><PowerButtons server={s} onDone={() => void load()} onError={setError} /></div>}
         </div>
       </header>
       {cloning && <CloneDialog server={s} onClose={() => setCloning(false)} />}
-      {can('servers.power') && (
+      {canOn(s.id, 'servers.power', 'servers.kill') && (
         <div className="bottom-chrome fixed inset-x-0 bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom))] z-20 border-t border-border bg-surface/95 px-3 py-2 backdrop-blur lg:hidden" data-testid="power-bar">
           <PowerButtons server={s} onDone={() => void load()} onError={setError} className="flex-nowrap [&>button]:h-11 [&>button]:flex-1" />
         </div>
       )}
       <ErrorText>{error}</ErrorText>
       <div className="md:flex md:items-start md:gap-6 lg:block lg:space-y-6">
-      <ScrollTabs label={tx('server-page.serverSections')} current={tab} onSelect={(t) => setTab(t as Tab)} tabs={TABS.filter((t) => can(TAB_PERM[t]) && tabShown(t, s.software)).map((t) => ({ key: t, label: tabLabel(t, s.software) }))} />
+      <ScrollTabs label={tx('server-page.serverSections')} current={tab} onSelect={(t) => setTab(t as Tab)} tabs={TABS.filter((t) => canOn(s.id, TAB_PERM[t]) && tabShown(t, s.software)).map((t) => ({ key: t, label: tabLabel(t, s.software) }))} />
       <div className="mt-6 min-w-0 flex-1 space-y-6 md:mt-0 lg:mt-0">
       {tab === 'Overview' && <Overview s={s} />}
       {tab === 'Console' && <ConsoleTab server={s} />}
       {tab === 'Players' && <PlayersTab server={s} />}
       {tab === 'Worlds' && <WorldsTab server={s} />}
-      {tab === 'Files' && <><FilesTab server={s} onImport={importAllowed ? () => setImportOpen(true) : undefined} /><SftpCard server={s} /></>}
+      {tab === 'Files' && <><FilesTab server={s} onImport={importAllowed ? () => setImportOpen(true) : undefined} />{canOn(s.id, 'servers.sftp') && <SftpCard server={s} />}</>}
       {tab === 'Shell' && tabShown('Shell', s.software) && <ShellTab server={s} />}
       {tab === 'Config' && tabShown('Config', s.software) && <ConfigTab server={s} />}
       {tab === 'Plugins' && tabShown('Plugins', s.software) && <PluginsTab server={s} />}

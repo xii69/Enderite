@@ -44,7 +44,7 @@ interface Extras { favorites?: ReadonlySet<string>; onFavorite?: (id: string, on
 
 function Row({ s, canReorder, reload, onError, selectable, selected, onToggle, favorites, onFavorite, trends, players }: { s: ServerDto; canReorder: boolean; reload: () => void; onError: (m: string) => void; selectable: boolean; selected: boolean; onToggle: (id: string) => void } & Extras) {
   const { t: tx, tn } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: s.id, disabled: !canReorder });
   const l = s.live;
   return (
@@ -84,7 +84,7 @@ function Row({ s, canReorder, reload, onError, selectable, selected, onToggle, f
       <td className="hidden px-3 py-3 text-xs tabular-nums xl:table-cell"><Sparkline values={trends?.[s.id]?.cpu ?? []} label={tx('server-grid.cpu')} max={s.cpuPercent} className="mb-1 block text-accent" />{l && typeof l.cpuPercent === 'number' ? <span title={tn('server-grid.cpuLimitTitle', s.cpuPercent / 100, { pct: s.cpuPercent })}>{Math.round(l.cpuPercent)}%</span> : <span className="text-muted" title={tx('server-grid.cpuLimit')}>{tn('server-grid.coresLimit', s.cpuPercent / 100)}</span>}</td>
       <td className="hidden px-3 py-3 md:table-cell"><Usage used={l?.memoryBytes} limit={l?.memoryLimitBytes} limitText={mb(s.memoryMb)} label={tx('server-grid.memory')} /><Sparkline values={trends?.[s.id]?.memory ?? []} label={tx('server-grid.memory')} className="mt-1 block text-ok" /></td>
       <td className="hidden px-3 py-3 2xl:table-cell"><Usage used={l?.diskUsedBytes} limit={s.diskMb * 1024 * 1024} limitText={mb(s.diskMb)} label={tx('server-grid.disk')} /></td>
-      <td className="w-[5.5rem] px-2 py-3 text-right md:w-auto md:px-3">{can('servers.power') && <div className="ml-auto flex w-[4.75rem] justify-end md:w-auto"><PowerButtons server={s} onDone={reload} onError={onError} compact /></div>}</td>
+      <td className="w-[5.5rem] px-2 py-3 text-right md:w-auto md:px-3">{canOn(s.id, 'servers.power', 'servers.kill') && <div className="ml-auto flex w-[4.75rem] justify-end md:w-auto"><PowerButtons server={s} onDone={reload} onError={onError} compact /></div>}</td>
     </tr>
   );
 }

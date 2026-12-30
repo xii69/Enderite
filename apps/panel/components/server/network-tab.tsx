@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import type { ServerDto } from '@enderite/shared';
@@ -76,7 +77,8 @@ export function NetworkTab({ server }: { server: ServerDto }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [form, setForm] = useState({ label: '', protocol: 'TCP' as 'TCP' | 'UDP', containerPort: '', hostPort: '', scope: 'HOST_LOCAL' as Scope });
-  const locked = !STOPPED.includes(server.state);
+  const { canOn } = useAuth();
+  const locked = !STOPPED.includes(server.state) || !canOn(server.id, 'servers.network');
 
   const load = useCallback(async () => {
     try {

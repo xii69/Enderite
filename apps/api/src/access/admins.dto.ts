@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsObject, IsOptional, IsString, IsUUID, Length, Matches } from 'class-validator';
 import { ALL_PERMISSIONS } from '@enderite/shared';
 
 export class CreateAdminDto {
@@ -9,6 +9,7 @@ export class CreateAdminDto {
   @ApiPropertyOptional({ description: 'The role the permissions come from, instead of permissions' }) @IsOptional() @IsUUID() roleId?: string;
   @ApiProperty() @IsBoolean() allServers: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) serverIds?: string[];
+  @ApiPropertyOptional({ description: 'Other permissions for some of the chosen servers: server id to permissions', type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }) @IsOptional() @IsObject() serverPermissions?: Record<string, string[]>;
   @ApiPropertyOptional({ description: 'May use every MariaDB and Redis instance; omit for what you have yourself' }) @IsOptional() @IsBoolean() allDatabases?: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) databaseIds?: string[];
 }
@@ -18,6 +19,7 @@ export class UpdateAdminDto {
   @ApiPropertyOptional({ nullable: true, type: String, description: 'Give a role, instead of permissions. null takes the role away and leaves the permissions as they are.' }) @IsOptional() @IsUUID() roleId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() allServers?: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) serverIds?: string[];
+  @ApiPropertyOptional({ description: 'Other permissions for some of the chosen servers: server id to permissions. Replaces all of them; leave out to keep them.', type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } }) @IsOptional() @IsObject() serverPermissions?: Record<string, string[]>;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() allDatabases?: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) databaseIds?: string[];
   @ApiPropertyOptional() @IsOptional() @IsBoolean() disabled?: boolean;

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 import { useT } from '@/components/appearance-provider';
+import { useAuth } from '@/components/auth-provider';
 import { ShareLogDialog } from '@/components/server/share-log-dialog';
 
 type Link = 'connecting' | 'open' | 'closed' | 'denied';
@@ -91,7 +92,9 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
   const hidden = blocks.length - visible.length;
   useEffect(() => { setWindowSize(WINDOW); }, [query, level]);
   const suggestions = suggestCommands(cmd, quick, hist);
-  const canSend = server.state === 'RUNNING' || server.state === 'STARTING';
+  const { canOn } = useAuth();
+  const mayCommand = canOn(server.id, 'servers.console.command');
+  const canSend = mayCommand && (server.state === 'RUNNING' || server.state === 'STARTING');
 
   const keep = useRef(prefs.keep);
   keep.current = prefs.keep;
@@ -159,7 +162,7 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
             const url = URL.createObjectURL(new Blob([linesToText(shown)], { type: 'text/plain' }));
             const a = document.createElement('a'); a.href = url; a.download = consoleFileName(server.name); a.click(); URL.revokeObjectURL(url);
           }} disabled={shown.length === 0}><Download size={13} aria-hidden />{tx(query || level !== 'all' ? 'console-tab.downloadFilteredLog' : 'console-tab.downloadLog')}</Button>
-          <Button size="sm" variant="ghost" onClick={() => setSharing(true)}><Share2 size={13} aria-hidden />{tx('share.button')}</Button>
+          {mayCommand && <Button size="sm" variant="ghost" onClick={() => setSharing(true)}><Share2 size={13} aria-hidden />{tx('share.button')}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setLines([])}><Trash2 size={13} aria-hidden />{tx('console-tab.clearView')}</Button>
         </div>
       </div>
@@ -191,7 +194,7 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
         {visible.map((b) => b.kind === 'trace' ? <TraceBlock key={b.index + dropped.current} head={b.head} rest={b.rest} /> : <ConsoleLine key={b.index + dropped.current} line={b.text} />)}
       </div>
       {notices.map((n, i) => <p key={i} role="alert" className="text-xs text-warn">{n}</p>)}
-      {quick.length > 0 && (
+      {mayCommand && quick.length > 0 && (
         <div className="flex flex-wrap gap-1.5" aria-label={tx('console-tab.savedCommands')} data-testid="quick-commands">
           {quick.map((q) => (
             <span key={q} className="inline-flex items-center overflow-hidden rounded-md border border-border text-xs">
@@ -207,7 +210,7 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
           <li className="self-center text-muted">{tx('console-tab.tabCompletesFirstFixed')}</li>
         </ul>
       )}
-      <form onSubmit={send} className="sticky bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+3.5rem)] z-10 -mx-1 flex gap-2 bg-surface px-1 py-1 lg:static lg:mx-0 lg:p-0 [html[data-kb='1']_&]:bottom-0" aria-label={tx('console-tab.sendConsoleCommand')}>
+      {mayCommand && <form onSubmit={send} className="sticky bottom-[calc(var(--nav-h)+env(safe-area-inset-bottom)+3.5rem)] z-10 -mx-1 flex gap-2 bg-surface px-1 py-1 lg:static lg:mx-0 lg:p-0 [html[data-kb='1']_&]:bottom-0" aria-label={tx('console-tab.sendConsoleCommand')}>
         <input aria-label={tx('console-tab.consoleCommand')} autoComplete="off" autoCapitalize="off" autoCorrect="off" enterKeyHint="send" spellCheck={false} disabled={!canSend || link !== 'open'}
           placeholder={canSend ? tx('console-tab.typeCommandWithoutLeading') : tx('console-tab.serverMustRunningAccept')}
           value={cmd} onChange={(e) => setCmd(e.target.value)} maxLength={1000}
@@ -222,7 +225,7 @@ export function ConsoleTab({ server }: { server: ServerDto }) {
         <Button type="button" variant="secondary" size="icon" className="hidden h-11 w-11 pointer-coarse:inline-flex" aria-label={tx('console-tab.nextCommand')} onClick={() => { const n = history.current.next(); if (n !== null) setCmd(n); }}><ChevronDown size={14} aria-hidden /></Button>
         <Button type="button" variant="secondary" size="icon" aria-label={tx('console-tab.saveCommand')} title={tx('console-tab.saveQuickCommandKept')} disabled={!cmd.trim() || quick.includes(cmd.trim())} onClick={() => saveQuick(addQuick(quick, cmd))}><Star size={14} aria-hidden /></Button>
         <Button type="submit" disabled={!canSend || link !== 'open' || !cmd.trim()}><Send size={14} aria-hidden />{tx('console-tab.send')}</Button>
-      </form>
+      </form>}
     </Card>
   </>);
 }

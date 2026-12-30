@@ -4,23 +4,40 @@
 The first administrator is the **owner** with every right. For everyone else you tick exactly the permissions they get, or choose a [role](#roles),
 on **all servers** or only on servers you choose (**Admins** in the sidebar).
 
+A permission that builds on another one (changing files builds on reading them) is ticked together with it.
+
 | Permission | Allows |
 |---|---|
 | `servers.view` | See servers (all, or only those granted) |
-| `servers.create` / `servers.delete` | Create (also templates, software catalogue) / delete servers |
-| `servers.power` | Start, stop, restart, kill |
-| `servers.console` | Read the console and send commands |
-| `servers.files` | Browse, edit, upload, zip, delete files |
-| `servers.import` | Import existing server files from the node's import folder (off by default; archive imports also need `servers.files`) |
-| `servers.shell` | Run shell commands in the folder of a Java app (off by default). Equivalent to full control of that app's files, with network access from a sandbox |
-| `servers.settings` | Settings, version, ports, networks. Also needed to **see** environment variables, JVM flags, program arguments and the start command, because they can hold passwords |
-| `servers.plugins` | Plugins, mods, modpacks |
-| `servers.backups` / `servers.transfer` / `servers.schedules` | Backups / move between nodes / scheduled tasks (a schedule also needs the permission for what it does: console, power or backups) |
+| `servers.create` / `servers.delete` / `servers.transfer` | Create (also templates, software catalogue) / delete / move between nodes |
+| `servers.console` | Read the console and logs, see the player lists |
+| `servers.console.command` | Send console commands, profile the server, share its logs |
+| `servers.players` | Change the whitelist, operators and bans |
+| `servers.power` / `servers.kill` | Start, stop, restart / force stop |
+| `servers.files` | Browse, read, search and download files |
+| `servers.files.edit` / `servers.files.delete` | Create, change, upload, move, zip, unpack / delete files and saved copies |
+| `servers.sftp` | The SFTP login. Whoever has it can read, change and delete every file, unless the account is set to read-only |
+| `servers.import` | Import existing server files from the node's import folder (archive imports also need `servers.files.edit`) |
+| `servers.shell` | Run shell commands in the folder of a Java app. Equivalent to full control of that app's files, with network access from a sandbox |
+| `servers.backups` | See backups and make new ones |
+| `servers.backups.restore` / `.download` / `.delete` | Restore / download / delete, lock and change how long they are kept |
+| `servers.plugins` / `servers.plugins.manage` | See and search / install, update and remove plugins, mods and modpacks |
+| `servers.schedules` / `servers.schedules.edit` | See / create, change, run and delete scheduled tasks (a schedule also needs the permission for what it does) |
+| `servers.settings` | Server settings. Also needed to **see** environment variables, JVM flags, program arguments and the start command, because they can hold passwords |
+| `servers.software` / `servers.network` | Server software, version and jar / ports and networks |
 | `nodes.view` / `nodes.manage` | See nodes / add, edit, cordon, remove, enrol |
 | `networks.manage`, `templates.manage`, `backups.destinations`, `alerts.manage` | The matching pages |
-| `databases.manage` / `databases.query`, `redis.manage` / `redis.query` | Manage / read and change data |
+| `databases.query` / `.edit` / `.manage` | Browse data / change data and run SQL / manage instances, databases and users |
+| `redis.query` / `.edit` / `.manage` | Browse keys / change keys and run commands / manage instances |
 | `java.manage` | Install and remove Java runtimes |
 | `updates.manage`, `audit.view`, `admins.manage` | Updates, audit log, administrators |
+
+**Console without files.** `servers.console` and `servers.files` are separate. Some other permissions reach files anyway: `servers.sftp`, `servers.shell`, `servers.backups.download`, `servers.plugins.manage`, `servers.software`, `servers.settings` and `servers.import` (plugins, server jars and start options run code on the server). The panel says so when you tick one of them without `servers.files`.
+
+After updating from 1.2.3 or older, everybody keeps what they could do: whoever had a permission that has since been split (for example `servers.files`) has all its parts, and so have roles and API tokens. Untick what they should not have.
+
+### Different permissions on one server
+When somebody is limited to chosen servers, each of them can have **Different permissions on this server**. Those replace the server permissions from above (or from the role) on that server only, so somebody can run the console on one server and edit files on another. Changing the role does not touch them. Permissions that are not about one server (nodes, databases, creating servers and so on) always come from above. An SFTP password somebody already knows keeps working when you take `servers.sftp` away: set a new one.
 
 ### Which databases
 The database permissions say *what* someone may do. Which MariaDB and Redis instances they may do it with is chosen for each person: under **Database access** in the administrator's form (shown when they have a database permission), tick **All databases** or only some. Someone limited to some databases does not see the others, cannot add a new one, and can only give others the databases they may use. Administrators who existed before this choice was added still have all of them, so check the ones you do not fully trust.
@@ -33,7 +50,7 @@ An administrator limited to some servers sees only those on the Health, Networks
 The panel hides what you cannot use, but it is the server that enforces it.
 
 ### Roles
-A role is a named set of permissions, such as "Helper" or "Builder". Make one under **Admins → Roles** and choose it when you create or edit an administrator. When you change a role, everybody who has it changes at once. When you delete one, they keep the permissions they have at that moment. Which servers somebody may use is still set for each person, not in the role.
+A role is a named set of permissions. Enderite comes with **Viewer**, **Moderator**, **Operator**, **Developer**, **Server manager** and **Database editor**; change or delete them as you like, or make your own under **Admins → Roles**. Choose a role when you create or edit an administrator. When you change a role, everybody who has it changes at once. When you delete one, they keep the permissions they have at that moment. Which servers somebody may use is still set for each person, not in the role.
 
 You can only make, change, give or delete a role whose permissions you all have yourself. A role that somebody else gave you cannot be changed by you.
 

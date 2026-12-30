@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Lock } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
@@ -15,6 +16,7 @@ const PATH = 'server.properties';
 
 /** Visual editor for server.properties. Only changed keys are written; comments, order and unknown keys are kept. */
 export function ConfigTab({ server }: { server: ServerDto }) {
+  const { canOn } = useAuth();
   const { t } = useT();
   const [orig, setOrig] = useState<Record<string, string> | null>(null);
   const [vals, setVals] = useState<Record<string, string>>({});
@@ -103,7 +105,7 @@ export function ConfigTab({ server }: { server: ServerDto }) {
       )}
       <ErrorText>{error}</ErrorText>
       {note && <p role="status" className="text-sm text-ok">{note}</p>}
-      <div className="flex gap-2"><Button type="submit" disabled={!dirty || busy || Object.keys(problems).length > 0}>{busy ? t('config-tab.saving') : t('config-tab.saveChanges')}</Button><Button type="button" variant="ghost" disabled={!dirty || busy} onClick={() => setVals(orig)}>{t('config-tab.reset')}</Button></div>
+      <div className="flex gap-2"><Button type="submit" disabled={!canOn(server.id, 'servers.files.edit') || !dirty || busy || Object.keys(problems).length > 0}>{busy ? t('config-tab.saving') : t('config-tab.saveChanges')}</Button><Button type="button" variant="ghost" disabled={!dirty || busy} onClick={() => setVals(orig)}>{t('config-tab.reset')}</Button></div>
     </form>
   );
 }

@@ -12,7 +12,7 @@ import { useT } from '@/components/appearance-provider';
 /** How the server looks in the multiplayer list: the MOTD (as it will be saved) and the 64×64 icon. */
 export function IdentityCard({ server, motd, reloadKey = 0 }: { server: ServerDto; motd: string; reloadKey?: number }) {
   const { t } = useT();
-  const { can } = useAuth();
+  const { canOn } = useAuth();
   const [bust, setBust] = useState(reloadKey);
   const [hasIcon, setHasIcon] = useState(false);
   // look first: asking for a file that is not there would put an error in the browser console
@@ -59,7 +59,7 @@ export function IdentityCard({ server, motd, reloadKey = 0 }: { server: ServerDt
       </div>
       {warn && <p role="note" className="text-xs text-warn">{warn}</p>}
       <p className="text-xs text-muted">{t('identity-card.listShowsServerS')}</p>
-      {can('servers.files') && (
+      {canOn(server.id, 'servers.files.edit') && (
         <div className="flex flex-wrap items-center gap-2">
           <input ref={input} type="file" accept="image/*" className="sr-only" aria-label={t('identity-card.chooseIconImage')} onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); }} />
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => input.current?.click()}>{t('identity-card.uploadIcon')}</Button>

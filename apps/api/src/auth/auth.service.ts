@@ -271,7 +271,7 @@ export class AuthService {
     if (!access) throw new ForbiddenException('This account is disabled');
     await this.assertPassword(adminId, dto.password, 'token.create', c);
     const permissions = dto.permissions && [...new Set(dto.permissions)];
-    const beyond = permissions?.filter((p) => !access.permissions.has(p as Permission)) ?? [];
+    const beyond = permissions?.filter((p) => !this.access.has({ ...access, isOwner: false }, [p as Permission])) ?? [];
     if (beyond.length) throw new BadRequestException(`You do not have these permissions yourself, so a key cannot have them: ${beyond.join(', ')}`);
     const serverIds = dto.serverIds && [...new Set(dto.serverIds.map((s) => s.toLowerCase()))];
     if (serverIds) {

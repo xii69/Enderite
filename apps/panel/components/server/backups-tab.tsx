@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Download, Lock, LockOpen, RotateCcw, Trash2 } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
@@ -18,6 +19,8 @@ const SELECT = 'h-9 w-full rounded-md border border-border bg-bg px-3 text-sm';
 export function BackupsTab({ server }: { server: ServerDto }) {
   const { t } = useT();
   const { confirm: ask } = useDialogs();
+  const { canOn } = useAuth();
+  const mayRestore = canOn(server.id, 'servers.backups.restore'), mayDownload = canOn(server.id, 'servers.backups.download'), mayDelete = canOn(server.id, 'servers.backups.delete');
   const [data, setData] = useState<Listing | null>(null);
   const [dests, setDests] = useState<DestinationDto[]>([]);
   const [error, setError] = useState('');
@@ -86,10 +89,10 @@ export function BackupsTab({ server }: { server: ServerDto }) {
                   <span className="text-xs text-muted">{triggerLabel(b.trigger)} · {locationLabel(b)}{b.sizeBytes !== null ? ` · ${formatBytes(b.sizeBytes)}` : ''} · {timeAgo(b.createdAt)}</span>
                   {b.locked && <Lock size={12} className="text-muted" aria-label={t('backups.locked')} />}
                   <span className="ml-auto flex gap-1.5">
-                    <Button size="sm" variant="secondary" disabled={!a.restore} onClick={() => restore(b)} aria-label={t('backups.restore2', { name: b.name })}><RotateCcw size={13} aria-hidden /> {t('backups.restore')}</Button>
-                    {a.download ? <a className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs hover:bg-surface-2" href={`/api/v1/servers/${server.id}/backups/${b.id}/download`} aria-label={t('backups.download', { name: b.name })}><Download size={13} aria-hidden /> {t('backups.download2')}</a> : null}
-                    <Button size="sm" variant="secondary" disabled={!a.lock} onClick={() => void act(() => api('PATCH', `/servers/${server.id}/backups/${b.id}`, { locked: !b.locked }))} aria-label={b.locked ? t('backups.unlock', { name: b.name }) : t('backups.lock', { name: b.name })}>{b.locked ? <LockOpen size={13} aria-hidden /> : <Lock size={13} aria-hidden />}</Button>
-                    <Button size="sm" variant="danger" disabled={!a.remove} onClick={() => remove(b)} aria-label={t('backups.delete', { name: b.name })}><Trash2 size={13} aria-hidden /></Button>
+                    {mayRestore && <Button size="sm" variant="secondary" disabled={!a.restore} onClick={() => restore(b)} aria-label={t('backups.restore2', { name: b.name })}><RotateCcw size={13} aria-hidden /> {t('backups.restore')}</Button>}
+                    {a.download && mayDownload ? <a className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs hover:bg-surface-2" href={`/api/v1/servers/${server.id}/backups/${b.id}/download`} aria-label={t('backups.download', { name: b.name })}><Download size={13} aria-hidden /> {t('backups.download2')}</a> : null}
+                    {mayDelete && <><Button size="sm" variant="secondary" disabled={!a.lock} onClick={() => void act(() => api('PATCH', `/servers/${server.id}/backups/${b.id}`, { locked: !b.locked }))} aria-label={b.locked ? t('backups.unlock', { name: b.name }) : t('backups.lock', { name: b.name })}>{b.locked ? <LockOpen size={13} aria-hidden /> : <Lock size={13} aria-hidden />}</Button>
+                    <Button size="sm" variant="danger" disabled={!a.remove} onClick={() => remove(b)} aria-label={t('backups.delete', { name: b.name })}><Trash2 size={13} aria-hidden /></Button></>}
                   </span>
                 </div>
                 {b.error && <p className="text-xs text-danger">{b.error}</p>}
@@ -99,13 +102,13 @@ export function BackupsTab({ server }: { server: ServerDto }) {
         )}
       </Card>
 
-      <Card><form onSubmit={saveRetention} className="grid items-end gap-3 md:grid-cols-4" aria-label={t('backups.retention')}>
+      {mayDelete && <Card><form onSubmit={saveRetention} className="grid items-end gap-3 md:grid-cols-4" aria-label={t('backups.retention')}>
         <CardTitle className="md:col-span-4">{t('backups.retention')}</CardTitle>
         <div><Label htmlFor="r-count">{t('backups.keepNewest0All')}</Label><Input id="r-count" type="number" min={0} max={1000} value={ret.count} onChange={(e) => setRet({ ...ret, count: e.target.value })} /></div>
         <div><Label htmlFor="r-days">{t('backups.deleteOlderThanDays')}</Label><Input id="r-days" type="number" min={0} max={3650} value={ret.days} onChange={(e) => setRet({ ...ret, days: e.target.value })} /></div>
         <div><Button type="submit" disabled={ret.count === '' || ret.days === ''}>{t('backups.saveApply')}</Button></div>
         <p className="text-xs text-muted md:col-span-4">{retentionSummary(Number(ret.count) || 0, Number(ret.days) || 0)}</p>
-      </form></Card>
+      </form></Card>}
     </div>
   );
 }

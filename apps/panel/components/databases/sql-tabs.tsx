@@ -198,7 +198,7 @@ function SqlTable({ inst, db, table, pageSize, setPageSize }: { inst: DbInstance
   const { t: tx, tn } = useT();
   const { confirm: ask } = useDialogs();
   const { can } = useAuth();
-  const canQuery = can('databases.query');
+  const canEdit = can('databases.edit');
   const url = useUrlParams();
   const page = pageNumber(url.get('page'));
   const setPage = (n: number, mode: 'push' | 'replace' = 'push') => url.set({ page: n > 1 ? String(n) : null }, mode);
@@ -229,7 +229,7 @@ function SqlTable({ inst, db, table, pageSize, setPageSize }: { inst: DbInstance
   }, [inst.id, db, table, page, pageSize, sort, applied]);
   useEffect(() => { void browse(); }, [browse]);
 
-  const editable = !!data?.editable && desc?.kind === 'TABLE' && canQuery;
+  const editable = !!data?.editable && desc?.kind === 'TABLE' && canEdit;
   const colMeta = useMemo(() => new Map((desc?.columns ?? []).map((c) => [c.name, c])), [desc]);
   const act = async (f: () => Promise<unknown>) => { setBusy(true); setError(''); try { await f(); await browse(); } catch (e) { setError(msg(e)); } finally { setBusy(false); } };
 

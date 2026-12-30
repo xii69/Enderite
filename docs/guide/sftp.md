@@ -47,7 +47,7 @@ In FileZilla choose protocol **SFTP - SSH File Transfer Protocol**, enter host, 
 | **Turn off** | The node forgets the account, so nobody can sign in. The user name and password are kept: turning it on again does not need a new password. |
 | **Remove** | Deletes the account. A new one gets a new password. |
 
-Changing these needs the permission to manage the server's files. Turning on, off, read-only and password changes are written to the audit log (never the password). The card shows when and from where someone last signed in.
+Seeing and changing these needs the `servers.sftp` permission. Turning on, off, read-only and password changes are written to the audit log (never the password). The card shows when and from where someone last signed in.
 
 ## How it is protected
 

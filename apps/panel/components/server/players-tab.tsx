@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
@@ -21,6 +22,8 @@ const SECTIONS: Array<{ key: string; title: MessageKey; hint: MessageKey; placeh
 /** The four player lists, read from the server folder. Adding goes through the running server, which looks names up itself. */
 export function PlayersTab({ server }: { server: ServerDto }) {
   const { t } = useT();
+  const { canOn } = useAuth();
+  const mayChange = canOn(server.id, 'servers.players');
   const [data, setData] = useState<Lists | null>(null);
   const [error, setError] = useState('');
   const [note, setNote] = useState('');
@@ -61,14 +64,14 @@ export function PlayersTab({ server }: { server: ServerDto }) {
                 {(l?.entries ?? []).map((e) => (
                   <li key={e.name} className="flex items-center justify-between gap-2 py-1.5 text-sm">
                     <span className="min-w-0"><span className="font-mono">{e.name}</span>{e.detail && <span className="ml-2 text-xs text-muted">{e.detail}</span>}</span>
-                    <Button size="icon" variant="ghost" aria-label={t('players-tab.removeFrom', { name: e.name, title: t(sec.title) })} disabled={busy !== '' || !['OFFLINE', 'CRASHED', 'ERROR', 'RUNNING'].includes(server.state)} onClick={() => void change(sec.key, 'remove', e.name)}><Trash2 size={14} aria-hidden /></Button>
+                    {mayChange && <Button size="icon" variant="ghost" aria-label={t('players-tab.removeFrom', { name: e.name, title: t(sec.title) })} disabled={busy !== '' || !['OFFLINE', 'CRASHED', 'ERROR', 'RUNNING'].includes(server.state)} onClick={() => void change(sec.key, 'remove', e.name)}><Trash2 size={14} aria-hidden /></Button>}
                   </li>
                 ))}
               </ul>
-              <form className="flex gap-2" onSubmit={(ev: FormEvent) => { ev.preventDefault(); if (value.trim()) void change(sec.key, 'add', value.trim()); }}>
+              {mayChange && <form className="flex gap-2" onSubmit={(ev: FormEvent) => { ev.preventDefault(); if (value.trim()) void change(sec.key, 'add', value.trim()); }}>
                 <Input aria-label={t('players-tab.add', { title: t(sec.title) })} placeholder={running ? t(sec.placeholder) : t('players-tab.startServerAdd')} value={value} disabled={!running || busy !== ''} onChange={(e) => setName((n) => ({ ...n, [sec.key]: e.target.value }))} maxLength={64} />
                 <Button type="submit" variant="secondary" disabled={!running || busy !== '' || !value.trim()}>{t('players-tab.add2')}</Button>
-              </form>
+              </form>}
             </Card>
           );
         })}

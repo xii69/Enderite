@@ -58,7 +58,12 @@ export class RolesService {
     const role = await this.get(id);
     await this.assertChangeable(role, actor);
     const permissions = d.permissions && [...new Set(d.permissions)];
-    if (permissions) this.assertHolds(actor, permissions, 'You cannot grant permissions you do not have');
+    if (permissions) {
+      this.assertHolds(actor, permissions, 'You cannot grant permissions you do not have');
+      const members = await this.prisma.admin.findMany({ where: { roleId: id, isOwner: false }, include: { serverAccess: true } });
+      // on servers with their own permissions the role does not apply, so only the others count
+      for (const m of members) await this.admins.assertWithinPerServer(actor, permissions, m.serverAccess.filter((s) => !s.custom).map((s) => s.serverId), {});
+    }
     const name = d.name === undefined ? undefined : await this.named(d.name, id);
     const r = await this.prisma.$transaction(async (tx) => {
       const u = await tx.role.update({ where: { id }, data: { name, description: d.description?.trim(), permissions } }); // locks the role, so joining it waits

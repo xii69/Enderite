@@ -5,10 +5,10 @@ import { api, ApiRequestError, setCsrf, setUnauthorizedHandler } from '@/lib/api
 import { useAppearance, type AccountAppearance } from '@/components/appearance-provider';
 
 import type { Permission } from '@enderite/shared';
-import { hasPermission } from '@/lib/permissions';
-export interface Me { id: string; username: string; totpEnabled: boolean; mfaVerified: boolean; isOwner: boolean; permissions: Permission[]; allServers: boolean; allDatabases: boolean; preferences?: AccountAppearance }
-interface AuthCtx { me: Me | null; refresh: () => Promise<void>; logout: () => Promise<void>; can: (...p: Permission[]) => boolean }
-const Ctx = createContext<AuthCtx>({ me: null, refresh: async () => {}, logout: async () => {}, can: () => false });
+import { hasPermission, hasPermissionOn } from '@/lib/permissions';
+export interface Me { id: string; username: string; totpEnabled: boolean; mfaVerified: boolean; isOwner: boolean; permissions: Permission[]; serverPermissions?: Record<string, Permission[]>; allServers: boolean; allDatabases: boolean; preferences?: AccountAppearance }
+interface AuthCtx { me: Me | null; refresh: () => Promise<void>; logout: () => Promise<void>; can: (...p: Permission[]) => boolean; /** may this be done on that server */ canOn: (serverId: string, ...p: Permission[]) => boolean }
+const Ctx = createContext<AuthCtx>({ me: null, refresh: async () => {}, logout: async () => {}, can: () => false, canOn: () => false });
 export const useAuth = () => useContext(Ctx);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -50,5 +50,5 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   if (fatal) return <div role="alert" className="grid min-h-screen place-items-center px-4 text-center text-danger">{fatal}</div>;
   if (!me) return <div className="grid min-h-screen place-items-center text-sm text-muted" aria-busy>{t('common.loading')}</div>;
-  return <Ctx.Provider value={{ me, refresh, logout, can: (...p) => hasPermission(me, p) }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ me, refresh, logout, can: (...p) => hasPermission(me, p), canOn: (id, ...p) => hasPermissionOn(me, id, p) }}>{children}</Ctx.Provider>;
 }

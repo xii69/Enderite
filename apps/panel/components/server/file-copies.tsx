@@ -1,4 +1,5 @@
 'use client';
+import { useAuth } from '@/components/auth-provider';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, History, RefreshCw, RotateCcw, Trash2 } from 'lucide-react';
 import type { ServerDto } from '@enderite/shared';
@@ -28,6 +29,8 @@ export function FileCopies({ server, onChanged }: { server: ServerDto; onChanged
   const { t } = useT();
   const { confirm: ask } = useDialogs();
   const url = useUrlParams();
+  const { canOn } = useAuth();
+  const mayRestore = canOn(server.id, 'servers.files.edit'), mayDelete = canOn(server.id, 'servers.files.delete');
   const openId = url.get('copy') ?? '';
   const base = `/servers/${server.id}/files/copies`;
 
@@ -104,8 +107,8 @@ export function FileCopies({ server, onChanged }: { server: ServerDto; onChanged
   );
   const actions = (c: FileCopy) => (
     <>
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => void restore(c)}><RotateCcw size={14} aria-hidden />{t('copies.restoreAll')}</Button>
-      <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(c)}><Trash2 size={14} aria-hidden />{t('copies.delete')}</Button>
+      {mayRestore && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void restore(c)}><RotateCcw size={14} aria-hidden />{t('copies.restoreAll')}</Button>}
+      {mayDelete && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(c)}><Trash2 size={14} aria-hidden />{t('copies.delete')}</Button>}
     </>
   );
 
@@ -142,7 +145,7 @@ export function FileCopies({ server, onChanged }: { server: ServerDto; onChanged
         <>
           <div className="min-w-0">{head(detail.copy)}</div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" disabled={busy || picked.size === 0 || picked.size > MAX_PATHS} onClick={() => void restore(detail.copy, [...picked])}><RotateCcw size={14} aria-hidden />{t('copies.restoreSelected', { n: picked.size })}</Button>
+            <Button size="sm" disabled={!mayRestore || busy || picked.size === 0 || picked.size > MAX_PATHS} onClick={() => void restore(detail.copy, [...picked])}><RotateCcw size={14} aria-hidden />{t('copies.restoreSelected', { n: picked.size })}</Button>
             {actions(detail.copy)}
           </div>
           {picked.size > MAX_PATHS && <p className="text-xs text-warn">{t('copies.tooMany')}</p>}

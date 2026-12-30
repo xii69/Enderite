@@ -73,12 +73,12 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
   const { t: tx, tn, locale } = useT();
   const { confirm: ask, prompt: askText } = useDialogs();
   const { can } = useAuth();
-  const canQuery = can('redis.query');
+  const canEdit = can('redis.edit');
   const running = inst.state === 'RUNNING';
   // the database, the key and the place in a long key live in the address, so going back steps through them
   const url = useUrlParams();
   const rawDb = url.get('db') ?? '', db = /^([0-9]|1[0-5])$/.test(rawDb) ? Number(rawDb) : 0;
-  const sel = url.get('key') ?? '', creating = url.get('new') === '1' && canQuery;
+  const sel = url.get('key') ?? '', creating = url.get('new') === '1' && canEdit;
   const offsets = (url.get('at') ?? '').split('.').filter((x) => /^\d+$/.test(x)); // one per page after the first
   const pageStack = ['0', ...offsets], at = pageStack[pageStack.length - 1]!;
   const [match, setMatch] = useState('');
@@ -137,7 +137,7 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
           <select aria-label={tx('redis-tabs.typeFilter')} className={cn(SELECT, 'flex-1')} value={type} onChange={(e) => setType(e.target.value)}><option value="">{tx('redis-tabs.allTypes')}</option>{Object.entries(TYPE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         </div>
         <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); void scan('0', false); }}><Input aria-label={tx('redis-tabs.keyPattern')} placeholder={tx('redis-tabs.patternEGUser')} value={match} onChange={(e) => setMatch(e.target.value)} /><Button type="submit" variant="secondary" size="sm">{tx('redis-tabs.search')}</Button></form>
-        <div className="mt-2 flex items-center justify-between text-xs text-muted"><span>{total === null ? '' : tn('redis-tabs.keysInDb', total, { count: total.toLocaleString(locale), db })}</span>{canQuery && <Button size="sm" variant="ghost" onClick={() => { if (!creating) url.open({ new: '1', key: null, at: null }); }}><Plus size={14} />{tx('redis-tabs.newKey')}</Button>}</div>
+        <div className="mt-2 flex items-center justify-between text-xs text-muted"><span>{total === null ? '' : tn('redis-tabs.keysInDb', total, { count: total.toLocaleString(locale), db })}</span>{canEdit && <Button size="sm" variant="ghost" onClick={() => { if (!creating) url.open({ new: '1', key: null, at: null }); }}><Plus size={14} />{tx('redis-tabs.newKey')}</Button>}</div>
         <ul className="mt-2 max-h-[60vh] divide-y divide-border overflow-auto">
           {keys.map((k) => (
             <li key={k.key}><button onClick={() => { if (sel !== k.key) show(k.key); }} className={cn('flex w-full items-center gap-2 px-2 py-1.5 text-left text-sm', sel === k.key ? 'bg-surface-2' : 'hover:bg-surface-2/60')}>
@@ -169,11 +169,11 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="min-w-0 flex-1 break-all text-base font-medium">{detail.key}</h3>
               <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs">{TYPE_LABEL[detail.type] ?? detail.type}</span>
-              {canQuery && <Button size="sm" variant="danger" disabled={busy} onClick={() => void ask({ title: tx('redis-tabs.deleteKey'), body: detail.key, confirm: tx('common.delete'), danger: true }).then((yes) => { if (yes) void act(async () => { await api('POST', `${B(inst.id)}/keys/delete`, { db, keys: [detail.key] }); url.set({ key: null, at: null }, 'replace'); }, false); })}><Trash2 size={14} />{tx('common.delete')}</Button>}
+              {canEdit && <Button size="sm" variant="danger" disabled={busy} onClick={() => void ask({ title: tx('redis-tabs.deleteKey'), body: detail.key, confirm: tx('common.delete'), danger: true }).then((yes) => { if (yes) void act(async () => { await api('POST', `${B(inst.id)}/keys/delete`, { db, keys: [detail.key] }); url.set({ key: null, at: null }, 'replace'); }, false); })}><Trash2 size={14} />{tx('common.delete')}</Button>}
             </div>
             <p className="mt-1 text-xs text-muted">{tn(detail.type === 'string' ? 'redis-tabs.bytes' : 'redis-tabs.elements', detail.length, { count: detail.length.toLocaleString(locale) })} · {tx('redis-tabs.expires', { ttl: ttlText(detail.ttl) })}{detail.size !== null ? ` ${tx('redis-tabs.memory', { formatBytes: formatBytes(detail.size) })}` : ''}{detail.encoding ? ` · ${detail.encoding}` : ''}</p>
 
-            {canQuery && (
+            {canEdit && (
               <div className="mt-3 flex flex-wrap gap-4">
                 <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); void act(() => api('POST', `${B(inst.id)}/keys/ttl`, { db, key: sel, seconds: Number(ttlIn) })); }}>
                   <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.expireSeconds')}</span><Input className="w-32" type="number" min={1} value={ttlIn} onChange={(e) => setTtlIn(e.target.value)} /></label>
@@ -190,7 +190,7 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
             <div className="mt-4">
               {detail.type === 'string' && (
                 editVal === null
-                  ? <div><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-bg p-3 text-sm">{elText(detail.value)}</pre>{canQuery && detail.editable && rawOf(detail.value) !== null && <Button className="mt-2" size="sm" variant="secondary" onClick={() => setEditVal(rawOf(detail.value) ?? '')}><Pencil size={14} />{tx('common.edit')}</Button>}{!detail.editable && <p className="mt-2 text-xs text-muted">{tx('redis-tabs.binaryVeryLargeValues')}</p>}</div>
+                  ? <div><pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md bg-bg p-3 text-sm">{elText(detail.value)}</pre>{canEdit && detail.editable && rawOf(detail.value) !== null && <Button className="mt-2" size="sm" variant="secondary" onClick={() => setEditVal(rawOf(detail.value) ?? '')}><Pencil size={14} />{tx('common.edit')}</Button>}{!detail.editable && <p className="mt-2 text-xs text-muted">{tx('redis-tabs.binaryVeryLargeValues')}</p>}</div>
                   : <div><textarea aria-label={tx('redis-tabs.value')} className="h-48 w-full rounded-md border border-border bg-bg p-3 font-mono text-sm" value={editVal} onChange={(e) => setEditVal(e.target.value)} /><div className="mt-2 flex gap-2"><Button size="sm" disabled={busy || editVal === ''} onClick={() => void act(() => write({ op: 'set', value: editVal }))}>{tx('common.save')}</Button><Button size="sm" variant="ghost" onClick={() => setEditVal(null)}>{tx('common.cancel')}</Button></div></div>
               )}
 
@@ -210,7 +210,7 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
                           {detail.type === 'hash' && <td className="px-3 py-1.5 font-medium">{field}</td>}
                           {detail.type === 'zset' && <td className="px-3 py-1.5 text-muted">{String(b)}</td>}
                           <td className="max-w-md break-words px-3 py-1.5">{elText(member)}</td>
-                          <td className="whitespace-nowrap px-2 text-right">{canQuery && raw !== null && <>
+                          <td className="whitespace-nowrap px-2 text-right">{canEdit && raw !== null && <>
                             {detail.type !== 'set' && <button aria-label={tx('redis-tabs.editElement')} className="p-1 text-muted hover:text-fg" onClick={() => void askText({ title: tx('redis-tabs.editElement'), label: detail.type === 'zset' ? tx('redis-tabs.newScore') : tx('redis-tabs.newValue'), initial: detail.type === 'zset' ? String(b) : raw, confirm: tx('common.save') }).then((v) => { if (v === null) return; void act(() => detail.type === 'hash' ? write({ op: 'hset', field, value: v }) : detail.type === 'list' ? write({ op: 'lset', index: start + i, value: v }) : write({ op: 'zadd', value: raw, score: Number(v) })); })}><Pencil size={13} /></button>}
                             <button aria-label={tx('redis-tabs.removeElement')} className="p-1 text-muted hover:text-danger" onClick={() => void ask({ title: tx('redis-tabs.removeElement2'), body: tx('redis-tabs.removedFromKey'), confirm: tx('redis-tabs.remove'), danger: true }).then((yes) => { if (yes) void act(() => detail.type === 'hash' ? write({ op: 'hdel', field }) : detail.type === 'list' ? write({ op: 'lrem', value: raw }) : detail.type === 'set' ? write({ op: 'srem', value: raw }) : write({ op: 'zrem', value: raw })); })}><Trash2 size={13} /></button></>}</td>
                         </tr>
@@ -222,7 +222,7 @@ export function RedisKeysTab({ inst }: { inst: DbInstanceDto }) {
               {(pageStack.length > 1 || detail.next !== null) && detail.type !== 'string' && <div className="mt-2 flex gap-2"><Button size="sm" variant="secondary" disabled={pageStack.length <= 1} onClick={goPrev}>{tx('redis-tabs.previous')}</Button><Button size="sm" variant="secondary" disabled={detail.next === null} onClick={goNext}>{tx('redis-tabs.next')}</Button></div>}
             </div>
 
-            {canQuery && ['hash', 'list', 'set', 'zset'].includes(detail.type) && (
+            {canEdit && ['hash', 'list', 'set', 'zset'].includes(detail.type) && (
               <form className="mt-4 flex flex-wrap items-end gap-2 rounded-lg border border-border bg-bg p-3" onSubmit={(e) => { e.preventDefault(); const t = detail.type; void act(async () => { await write(t === 'hash' ? { op: 'hset', field: draft.field, value: draft.value } : t === 'list' ? { op: 'rpush', value: draft.value } : t === 'set' ? { op: 'sadd', value: draft.value } : { op: 'zadd', value: draft.value, score: Number(draft.score) }); setDraft({ field: '', value: '', score: '', index: '' }); }); }}>
                 {detail.type === 'hash' && <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.field')}</span><Input aria-label={tx('redis-tabs.newField')} className="w-40" value={draft.field} onChange={(e) => setDraft({ ...draft, field: e.target.value })} required /></label>}
                 {detail.type === 'zset' && <label className="block"><span className="mb-1.5 block text-xs font-medium text-muted">{tx('redis-tabs.score')}</span><Input aria-label={tx('redis-tabs.newScore')} className="w-28" type="number" step="any" value={draft.score} onChange={(e) => setDraft({ ...draft, score: e.target.value })} required /></label>}
