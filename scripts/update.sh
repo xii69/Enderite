@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Enderite updater for Ubuntu and Debian.
 #   sudo ./scripts/update.sh                 # pull the latest main, back up the database, rebuild, migrate, restart, verify
-#   sudo ./scripts/update.sh --ref v1.2.1    # install exactly this tag (or branch); your checkout is left as it is
+#   sudo ./scripts/update.sh --ref v1.2.2    # install exactly this tag (or branch); your checkout is left as it is
 #   sudo ./scripts/update.sh --no-backup     # skip the pre-update database dump
 #   sudo ./scripts/update.sh --yes           # no confirmation questions (recommended answers)
 # Everything else is passed to the installer (install.sh), which remembers your earlier choices
