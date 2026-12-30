@@ -964,11 +964,12 @@ if [[ -z "$SOURCE_DIR" ]]; then
   SOURCE_DIR="$SRC_CLONE"
 fi
 [[ -f "$SOURCE_DIR/pnpm-workspace.yaml" && -f "$SOURCE_DIR/daemon/go.mod" ]] || die "$SOURCE_DIR does not look like an Enderite checkout"
+# --checksum: by default rsync skips a file whose size and time match, and two releases can give a changed file both.
 if [[ $PREBUILT -eq 1 ]]; then
-  rsync -a --delete --exclude .enderite-managed --exclude node_modules --exclude .next/cache --exclude .git --exclude '.env*' \
+  rsync -a --checksum --delete --exclude .enderite-managed --exclude node_modules --exclude .next/cache --exclude .git --exclude '.env*' \
     --exclude '*.tsbuildinfo' --exclude daemon/bin "$SOURCE_DIR"/ "$OPT"/
 else
-  rsync -a --delete --exclude .enderite-managed --exclude node_modules --exclude .next --exclude dist --exclude .git --exclude '.env*' \
+  rsync -a --checksum --delete --exclude .enderite-managed --exclude node_modules --exclude .next --exclude dist --exclude .git --exclude '.env*' \
     --exclude '*.tsbuildinfo' --exclude daemon/bin "$SOURCE_DIR"/ "$OPT"/
 fi
 REVISION="$(git -C "$SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
@@ -1113,6 +1114,12 @@ fi
 # ----------------------------------------------------------------------------------------------------------------
 step "Installing services"
 install -m 0755 "$OPT/dist/enderite-daemon" /usr/local/bin/enderite-daemon.new && mv -f /usr/local/bin/enderite-daemon.new /usr/local/bin/enderite-daemon
+# What is installed now must be the version that was asked for, otherwise this is not a successful install.
+WANT_VERSION="$(jq -r .version "$SOURCE_DIR/apps/api/package.json")"
+HAVE_VERSION="$(jq -r .version "$OPT/apps/api/package.json")"
+DAEMON_VERSION="$(/usr/local/bin/enderite-daemon -version 2>/dev/null || echo unknown)"
+[[ "$HAVE_VERSION" == "$WANT_VERSION" && "$DAEMON_VERSION" == "$WANT_VERSION" ]] \
+  || die "version $WANT_VERSION was to be installed, but the panel is at $HAVE_VERSION and the daemon at $DAEMON_VERSION"
 for u in enderite-daemon enderite-api enderite-panel; do
   sed -e "s#@NODE@#$NODE_BIN#g" -e "s#redis-server.service#$REDIS_UNIT.service#g" -e "s#next start -p 3000 -H 127.0.0.1#next start -p ${PANEL_INNER_PORT:-$PANEL_PORT} -H $PANEL_BIND#" \
     "$OPT/deploy/systemd/$u.service" > "/etc/systemd/system/$u.service"

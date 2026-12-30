@@ -87,21 +87,32 @@ INSTALLER=install.sh
 VERIFY_CMD="${ENDERITE_VERIFY_CMD:-$OPT/scripts/install.sh --verify}"
 healthy() { say "health check: $VERIFY_CMD"; bash -c "$VERIFY_CMD" >>"$LOG" 2>&1; }
 
+# A healthy system can still be running the old code, so also check what is actually installed.
+installed_as_requested() {
+  local have dv
+  have="$(jq -r .version "$OPT/apps/api/package.json" 2>/dev/null || echo unknown)"
+  dv="$("$DAEMON_BIN" -version 2>/dev/null || echo unknown)"
+  [[ "$have" == "$VERSION" && "$dv" == "$VERSION" ]] && { say "installed version confirmed: $VERSION"; return 0; }
+  say "expected version $VERSION, but the panel is at $have and the daemon at $dv"
+  return 1
+}
+
 # ── 3. install + 4. health check ──
 fail_reason=""
 say "running the installer from the new release"
 if "$SRC/scripts/$INSTALLER" --yes --source "$SRC" "${INSTALLER_ARGS[@]}" >>"$LOG" 2>&1; then
-  if healthy; then say "update to $VERSION succeeded"; rm -rf "${UPD:?}/${VERSION:?}"; finish SUCCEEDED "$DUMP"; exit 0; fi
-  fail_reason="the health check failed after the update"
+  if ! installed_as_requested; then fail_reason="the installed version is not $VERSION after the update"
+  elif healthy; then say "update to $VERSION succeeded"; rm -rf "${UPD:?}/${VERSION:?}"; finish SUCCEEDED "$DUMP"; exit 0
+  else fail_reason="the health check failed after the update"; fi
 else fail_reason="the installer failed"; fi
 
 # ── rollback ──
 say "ROLLING BACK: $fail_reason"
 systemd stop "${SERVICES[@]}" || true
-rsync -a --delete --exclude /.daemon-bin "$OPT.prev/" "$OPT/"
+rsync -a --checksum --delete --exclude /.daemon-bin "$OPT.prev/" "$OPT/"
 if [[ -f "$OPT.prev/.daemon-bin" ]]; then cp -a "$OPT.prev/.daemon-bin" "$DAEMON_BIN.rollback" && mv -f "$DAEMON_BIN.rollback" "$DAEMON_BIN"; fi
 # units and configuration as they were before the installer touched them
-if [[ -d "$OPT.prev-etc/etc" ]]; then rsync -a "$OPT.prev-etc/etc/" "$ETC/"; fi
+if [[ -d "$OPT.prev-etc/etc" ]]; then rsync -a --checksum "$OPT.prev-etc/etc/" "$ETC/"; fi
 if compgen -G "$OPT.prev-etc/systemd/*" >/dev/null; then cp -a "$OPT.prev-etc/systemd/." /etc/systemd/system/; fi
 MIG_AFTER="$(migs)"
 if [[ -z "$MIG_BEFORE" || -z "$MIG_AFTER" || "$MIG_BEFORE" != "$MIG_AFTER" ]]; then

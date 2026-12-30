@@ -48,7 +48,7 @@ case "$cmd" in
     rm -rf "$SRC/apps/panel/.next/cache"; find "$SRC" -name node_modules -type d -prune -exec rm -rf {} + ; find "$SRC" -name '*.tsbuildinfo' -delete
     mkdir -p "$SRC/dist"; for arch in amd64 arm64; do cp "$OUT/enderite-daemon-linux-$arch" "$SRC/dist/"; done
     echo "$V" > "$SRC/PREBUILT"
-    tar -C "$B" --sort=name --owner=0 --group=0 --numeric-owner --mtime='2020-01-01' -cf - "enderite-$V" | gzip -n > "$OUT/enderite-$V.tar.gz"
+    tar -C "$B" --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git -C "$HERE" log -1 --format=%ct)" -cf - "enderite-$V" | gzip -n > "$OUT/enderite-$V.tar.gz"
     fj() { jq -n --arg n "$(basename "$1")" --arg s "$(sha256sum "$1" | cut -d' ' -f1)" --argjson z "$(stat -c %s "$1")" '{name:$n,sha256:$s,size:$z}'; }
     jq -nc --arg v "$V" --arg t "$(date -u +%FT%TZ)" --argjson src "$(fj "$OUT/enderite-$V.tar.gz")" --argjson a "$(fj "$OUT/enderite-daemon-linux-amd64")" --argjson b "$(fj "$OUT/enderite-daemon-linux-arm64")" \
       '{version:$v,channel:"stable",createdAt:$t,source:$src,daemon:{amd64:$a,arm64:$b}}' | tr -d '\n' > "$OUT/manifest.json"
