@@ -49,7 +49,7 @@ export class RolesService {
   /** Changing a role changes its members, so it needs the same rights as changing each of them. */
   private async assertChangeable(role: Role, actor: Access) {
     this.assertHolds(actor, role.permissions, 'This role has permissions you do not have, so you cannot change it');
-    const members = await this.prisma.admin.findMany({ where: { roleId: role.id }, include: { serverAccess: true } });
+    const members = await this.prisma.admin.findMany({ where: { roleId: role.id }, include: { serverAccess: true, dbAccess: true } });
     if (!actor.isOwner && members.some((m) => m.id === actor.adminId)) throw new ForbiddenException('This is your own role. You cannot change your own permissions');
     for (const m of members) await this.admins.assertManageable(actor, m);
   }

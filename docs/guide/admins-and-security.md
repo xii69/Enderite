@@ -22,6 +22,9 @@ on **all servers** or only on servers you choose (**Admins** in the sidebar).
 | `java.manage` | Install and remove Java runtimes |
 | `updates.manage`, `audit.view`, `admins.manage` | Updates, audit log, administrators |
 
+### Which databases
+The database permissions say *what* someone may do. Which MariaDB and Redis instances they may do it with is chosen for each person: under **Database access** in the administrator's form (shown when they have a database permission), tick **All databases** or only some. Someone limited to some databases does not see the others, cannot add a new one, and can only give others the databases they may use. Administrators who existed before this choice was added still have all of them, so check the ones you do not fully trust.
+
 Rules that protect you: you cannot grant what you do not hold, cannot edit yourself or the owner, and cannot remove the last owner.
 Disabling an account signs it out at once. Your own password is changed only under Settings → Security, where the current one is asked for.
 

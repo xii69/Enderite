@@ -64,7 +64,7 @@ export class AuthController {
       csrfToken = this.auth.csrfToken(s.csrfSecret);
     }
     const acc = await this.access.load(admin.id, a.key ?? null);
-    return { id: admin.id, username: admin.username, totpEnabled: admin.totpEnabled, mfaVerified: a.mfaVerified, via: a.via, csrfToken, isOwner: acc?.isOwner ?? false, permissions: [...(acc?.permissions ?? [])], allServers: acc?.allServers ?? false,
+    return { id: admin.id, username: admin.username, totpEnabled: admin.totpEnabled, mfaVerified: a.mfaVerified, via: a.via, csrfToken, isOwner: acc?.isOwner ?? false, permissions: [...(acc?.permissions ?? [])], allServers: acc?.allServers ?? false, allDatabases: acc?.allDatabases ?? false,
       ...(a.key ? { apiKey: { id: a.key.id, name: a.key.name, readOnly: a.key.readOnly, serverIds: a.key.serverIds && [...a.key.serverIds] } } : {}), preferences: await this.appearance.mine(admin.id) };
   }
 

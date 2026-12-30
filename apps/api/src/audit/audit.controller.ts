@@ -20,7 +20,10 @@ export class AuditController {
   /** An administrator limited to some servers reads what happened to those, and what they did themselves. */
   private async scope(req: AuthedRequest): Promise<Prisma.AuditLogWhereInput> {
     const visible = await this.access.visibleServerIds(req.access!);
-    if (!visible) return {};
+    const dbs = await this.access.visibleDatabaseIds(req.access!);
+    // what happened to databases they may not use is left out, except what they did themselves
+    const noOtherDbs: Prisma.AuditLogWhereInput = dbs ? { OR: [{ adminId: req.access!.adminId }, { targetType: null }, { targetType: { not: 'database' } }, { targetId: { in: dbs } }] } : {};
+    if (!visible) return noOtherDbs;
     const tasks = await this.prisma.scheduledTask.findMany({ where: { serverId: { in: visible } }, select: { id: true } });
     return { OR: [{ adminId: req.access!.adminId }, { targetType: 'server', targetId: { in: visible } }, { targetType: 'task', targetId: { in: tasks.map((t) => t.id) } }] };
   }

@@ -27,6 +27,12 @@ export class PermissionsGuard implements CanActivate {
     if (need === 'any') return true;
     if (need === 'owner') { if (acc.isOwner) return true; throw new ForbiddenException('Only the owner can do that'); }
     if (!this.access.has(acc, need.perms)) throw new ForbiddenException('You do not have permission to do that');
+    // database permissions are further limited to the instances assigned to the administrator
+    if (!acc.allDatabases && /^\/(databases|redis)(\/|$)/.test(path)) {
+      const id = /^\/(databases|redis)\/:id(\/|$)/.test(path) ? req.params.id : null;
+      if (typeof id === 'string' && !(await this.access.canDatabase(acc, id))) throw new ForbiddenException('You do not have access to this database');
+      if (req.method === 'POST' && (path === '/databases' || path === '/redis')) throw new ForbiddenException('Only an administrator with access to all databases can add one');
+    }
     if (need.server) {
       const id = req.params[need.server];
       if (typeof id === 'string' && !(await this.access.canServer(acc, id))) throw new ForbiddenException('You do not have access to this server');

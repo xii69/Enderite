@@ -22,6 +22,8 @@ export interface Access {
   allServers: boolean;
   /** the administrator may see every server, even when the API key in use may not */
   adminAllServers: boolean;
+  /** the administrator may use every database; otherwise only the ones assigned to them */
+  allDatabases: boolean;
   /** set when the caller uses an API key */
   key: KeyLimits | null;
 }
@@ -34,14 +36,14 @@ export class AccessService {
 
   /** Loads what an administrator may do, or what their API key may do. Disabled administrators get nothing. */
   async load(adminId: string, key: KeyLimits | null = null): Promise<Access | null> {
-    const a = await this.prisma.admin.findUnique({ where: { id: adminId }, select: { id: true, isOwner: true, permissions: true, allServers: true, disabled: true } });
+    const a = await this.prisma.admin.findUnique({ where: { id: adminId }, select: { id: true, isOwner: true, permissions: true, allServers: true, allDatabases: true, disabled: true } });
     if (!a || a.disabled) return null;
     const own = a.isOwner ? ALL_PERMISSIONS : a.permissions.filter((p): p is Permission => KNOWN.has(p));
     const permissions = new Set<Permission>(key?.permissions ? own.filter((p) => key.permissions!.has(p)) : own);
     // an owner's key with chosen permissions or servers is not "the owner": the owner's rights go past the permission list
     const isOwner = a.isOwner && !key?.permissions && !key?.serverIds;
     const adminAllServers = a.isOwner || a.allServers;
-    return { adminId: a.id, isOwner, permissions, adminAllServers, allServers: adminAllServers && !key?.serverIds, key };
+    return { adminId: a.id, isOwner, permissions, adminAllServers, allServers: adminAllServers && !key?.serverIds, allDatabases: a.isOwner || a.allDatabases, key };
   }
 
   has(access: Access, perms: readonly Permission[]): boolean {
@@ -62,6 +64,17 @@ export class AccessService {
     if (chosen && access.adminAllServers) return [...chosen];
     const own = (await this.prisma.adminServerAccess.findMany({ where: { adminId: access.adminId }, select: { serverId: true } })).map((r) => r.serverId);
     return chosen ? own.filter((id) => chosen.has(id)) : own;
+  }
+
+  async canDatabase(access: Access, instanceId: string): Promise<boolean> {
+    if (access.allDatabases) return true;
+    return (await this.prisma.adminDbAccess.count({ where: { adminId: access.adminId, instanceId } })) > 0;
+  }
+
+  /** null = every database; otherwise the instance ids this administrator may use. */
+  async visibleDatabaseIds(access: Access): Promise<string[] | null> {
+    if (access.allDatabases) return null;
+    return (await this.prisma.adminDbAccess.findMany({ where: { adminId: access.adminId }, select: { instanceId: true } })).map((r) => r.instanceId);
   }
 
   async assertServer(access: Access, serverId: string, perms: readonly Permission[]) {

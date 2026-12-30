@@ -14,7 +14,7 @@ export class StorageController {
   constructor(private readonly storage: StorageService, private readonly access: AccessService) {}
 
   @Get(':id/storage') @ApiOperation({ summary: 'Disk use on a node: filesystems, Enderite data by purpose, Docker, and (after a scan) the rest of the machine.' })
-  async get(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) { return this.storage.get(id, await this.access.visibleServerIds(req.access!)); }
+  async get(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) { return this.storage.get(id, await this.access.visibleServerIds(req.access!), await this.access.visibleDatabaseIds(req.access!)); }
 
   @Post(':id/storage/scan') @HttpCode(202) @ApiOperation({ summary: 'Start a background scan of the node (read only). host=true also looks through the whole machine.' })
   scan(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ScanDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.storage.scan(id, dto.host === true, a.adminId, req.ip ?? null); }

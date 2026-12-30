@@ -85,8 +85,14 @@ export interface AdminAccountDto {
   roleId: string | null;
   allServers: boolean;
   serverIds: string[];
+  /** false: database permissions reach only the MariaDB and Redis instances in databaseIds. */
+  allDatabases: boolean;
+  databaseIds: string[];
   createdAt: string;
 }
+
+/** A database instance an administrator can be given access to. */
+export interface GrantableDatabaseDto { id: string; name: string; kind: 'MARIADB' | 'REDIS' }
 
 /** A named set of permissions. Changing it changes every administrator who has it. */
 export interface RoleDto {

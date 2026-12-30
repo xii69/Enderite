@@ -32,6 +32,8 @@ model Admin {
   roleId           String?
   /// true: server permissions apply to every server; false: only to servers listed in AdminServerAccess.
   allServers       Boolean  @default(true)
+  /// true: database permissions apply to every MariaDB and Redis instance; false: only to those listed in AdminDbAccess.
+  allDatabases     Boolean  @default(true)
   disabled         Boolean  @default(false)
   /// This administrator's own order of the server list (server ids, first = top). Servers not listed come first, newest first.
   serverOrder      String[] @default([])
@@ -56,6 +58,7 @@ model Admin {
   notificationStates NotificationState[]
   pushSubscriptions  PushSubscription[]
   serverAccess AdminServerAccess[]
+  dbAccess     AdminDbAccess[]
   sessions   Session[]
   apiTokens  ApiToken[]
   auditLogs  AuditLog[]
@@ -791,6 +794,17 @@ model AdminServerAccess {
   @@index([serverId])
 }
 
+/// Which MariaDB and Redis instances an administrator with allDatabases=false may use.
+model AdminDbAccess {
+  adminId    String
+  instanceId String
+  admin      Admin      @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  instance   DbInstance @relation(fields: [instanceId], references: [id], onDelete: Cascade)
+
+  @@id([adminId, instanceId])
+  @@index([instanceId])
+}
+
 enum AlertKind {
   WEBHOOK
   DISCORD
@@ -904,6 +918,7 @@ model DbInstance {
   node      Node?          @relation(fields: [nodeId], references: [id], onDelete: Restrict)
   network   DockerNetwork? @relation(fields: [networkId], references: [id], onDelete: SetNull)
   accounts  DbAccount[]
+  admins    AdminDbAccess[]
   tasks     DbTask[]
   backups   DbBackup[]
   schedules DbSchedule[]

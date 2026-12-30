@@ -28,7 +28,7 @@ export class RedisController {
 
   // ── instances ──
   @Get() @ApiOperation({ summary: 'Redis instances: ones Enderite runs and ones it is connected to.' })
-  async list() { return { instances: await this.inst.list('REDIS'), defaults: this.inst.defaults('REDIS') }; }
+  async list(@Req() req: AuthedRequest) { return { instances: await this.inst.list('REDIS', await this.access.visibleDatabaseIds(req.access!)), defaults: this.inst.defaults('REDIS') }; }
   @Post() @HttpCode(201) create(@Body() dto: CreateInstanceDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.create('REDIS', dto, a.adminId, req.ip ?? null); }
   @Get(':id') get(@Param('id', ParseUUIDPipe) id: string) { return this.inst.get(id, 'REDIS'); }
   @Patch(':id') update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateInstanceDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.update(id, 'REDIS', dto, a.adminId, req.ip ?? null); }

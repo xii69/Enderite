@@ -34,7 +34,7 @@ export class DatabasesController {
 
   // ── instances ──
   @Get() @ApiOperation({ summary: 'MariaDB instances: ones Enderite runs and ones it is connected to.' })
-  async list() { return { instances: await this.inst.list('MARIADB'), defaults: this.inst.defaults('MARIADB') }; }
+  async list(@Req() req: AuthedRequest) { return { instances: await this.inst.list('MARIADB', await this.access.visibleDatabaseIds(req.access!)), defaults: this.inst.defaults('MARIADB') }; }
 
   @Post() @HttpCode(201) @ApiOperation({ summary: 'Create a managed MariaDB container, or connect to an existing server (hosting: EXTERNAL).' })
   create(@Body() dto: CreateInstanceDto, @CurrentAuth() a: AuthContext, @Req() req: AuthedRequest) { return this.inst.create('MARIADB', dto, a.adminId, req.ip ?? null); }

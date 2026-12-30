@@ -1,10 +1,12 @@
 'use client';
-import { PERMISSIONS, type Permission, type RoleDto, type ServerDto } from '@enderite/shared';
+import { PERMISSIONS, type GrantableDatabaseDto, type Permission, type RoleDto, type ServerDto } from '@enderite/shared';
 import { useT } from '@/components/appearance-provider';
 import { rich } from '@/lib/i18n/rich';
 
 /** With a role, `permissions` is what it was before the role was chosen: it comes back when the role is taken away again. */
-export type AccessDraft = { roleId: string | null; permissions: Set<Permission>; allServers: boolean; serverIds: Set<string> };
+export type AccessDraft = { roleId: string | null; permissions: Set<Permission>; allServers: boolean; serverIds: Set<string>; allDatabases: boolean; databaseIds: Set<string> };
+
+export const usesDatabasePermissions = (permissions: readonly string[]) => permissions.some((p) => p.startsWith('databases.') || p.startsWith('redis.'));
 
 const toggle = <T,>(set: Set<T>, v: T) => { const n = new Set(set); if (n.has(v)) n.delete(v); else n.add(v); return n; };
 
@@ -44,9 +46,28 @@ export function ServerChoice({ all, ids, allLabel, onAll, onIds, servers }: { al
   );
 }
 
-export function PermissionPicker({ draft, setDraft, mine, servers, roles }: { roles: RoleDto[]; draft: AccessDraft; setDraft: (d: AccessDraft) => void; mine: readonly Permission[]; servers: ServerDto[] }) {
+/** Every MariaDB and Redis instance, or a chosen few. Only someone who may use them all can give them all. */
+function DatabaseChoice({ all, ids, onAll, onIds, databases, mayGiveAll }: { all: boolean; ids: Set<string>; onAll: (v: boolean) => void; onIds: (v: Set<string>) => void; databases: GrantableDatabaseDto[]; mayGiveAll: boolean }) {
+  const { t } = useT();
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-xs font-medium text-muted">{t('admins-page.databaseAccess')}</legend>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={all} disabled={!mayGiveAll} onChange={(e) => onAll(e.target.checked)} />{t('admins-page.allDatabasesIncludingOnes')}</label>
+      {!all && (
+        <div className="mt-2 grid max-h-48 gap-1 overflow-auto rounded-md border border-border p-2 sm:grid-cols-2">
+          {databases.length === 0 ? <p className="text-xs text-muted">{t('admins-page.noDatabasesExistYet')}</p> : databases.map((d) => (
+            <label key={d.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={ids.has(d.id)} onChange={() => onIds(toggle(ids, d.id))} />{d.name}<span className="text-xs text-muted">{d.kind === 'MARIADB' ? 'MariaDB' : 'Redis'}</span></label>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+export function PermissionPicker({ draft, setDraft, mine, servers, databases, mayGiveAllDatabases, roles }: { roles: RoleDto[]; draft: AccessDraft; setDraft: (d: AccessDraft) => void; mine: readonly Permission[]; servers: ServerDto[]; databases: GrantableDatabaseDto[]; mayGiveAllDatabases: boolean }) {
   const { t } = useT();
   const role = roles.find((x) => x.id === draft.roleId);
+  const usesDatabases = usesDatabasePermissions(role ? role.permissions : [...draft.permissions]);
   return (
     <div className="space-y-4">
       {roles.length > 0 && (
@@ -60,6 +81,7 @@ export function PermissionPicker({ draft, setDraft, mine, servers, roles }: { ro
       {role ? <p className="text-xs text-muted">{role.permissions.length ? <span className="font-mono">{role.permissions.join(', ')}</span> : '—'}</p>
         : <PermissionList value={draft.permissions} onChange={(permissions) => setDraft({ ...draft, permissions })} mine={mine} />}
       <ServerChoice all={draft.allServers} ids={draft.serverIds} allLabel={t('admins-page.allServersIncludingOnes')} servers={servers} onAll={(allServers) => setDraft({ ...draft, allServers })} onIds={(serverIds) => setDraft({ ...draft, serverIds })} />
+      {usesDatabases && <DatabaseChoice all={draft.allDatabases} ids={draft.databaseIds} databases={databases} mayGiveAll={mayGiveAllDatabases} onAll={(allDatabases) => setDraft({ ...draft, allDatabases })} onIds={(databaseIds) => setDraft({ ...draft, databaseIds })} />}
     </div>
   );
 }

@@ -121,8 +121,9 @@ export class InstancesService implements OnApplicationBootstrap {
     };
   }
 
-  async list(kind: DbKind): Promise<DbInstanceDto[]> {
-    const rows = await this.prisma.dbInstance.findMany({ where: { kind }, orderBy: { createdAt: 'asc' }, include: this.include });
+  /** `visible`: the instances the caller may use (null: all). */
+  async list(kind: DbKind, visible: string[] | null = null): Promise<DbInstanceDto[]> {
+    const rows = await this.prisma.dbInstance.findMany({ where: { kind, ...(visible ? { id: { in: visible } } : {}) }, orderBy: { createdAt: 'asc' }, include: this.include });
     return Promise.all(rows.map((r) => this.dto(r)));
   }
 

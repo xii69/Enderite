@@ -1,7 +1,7 @@
 'use client';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Plus, ShieldCheck } from 'lucide-react';
-import type { AdminAccountDto, Paginated, Permission, RoleDto, ServerDto } from '@enderite/shared';
+import type { AdminAccountDto, GrantableDatabaseDto, Paginated, Permission, RoleDto, ServerDto } from '@enderite/shared';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/auth-provider';
 import { Button } from '@/components/ui/button';
@@ -12,16 +12,16 @@ import { useDialogs } from '@/components/ui/dialogs';
 import { useUrlOpen } from '@/lib/url-state';
 import { useT } from '@/components/appearance-provider';
 import { RolesCard } from '@/components/roles-card';
-import { PermissionPicker, type AccessDraft } from '@/components/permission-picker';
+import { PermissionPicker, usesDatabasePermissions, type AccessDraft } from '@/components/permission-picker';
 
-const body = (d: AccessDraft) => ({ ...(d.roleId ? { roleId: d.roleId } : { permissions: [...d.permissions] }), allServers: d.allServers, serverIds: d.allServers ? [] : [...d.serverIds] });
+const body = (d: AccessDraft) => ({ ...(d.roleId ? { roleId: d.roleId } : { permissions: [...d.permissions] }), allServers: d.allServers, serverIds: d.allServers ? [] : [...d.serverIds], allDatabases: d.allDatabases, databaseIds: d.allDatabases ? [] : [...d.databaseIds] });
 
-function Row({ a, servers, roles, mine, selfId, reload }: { a: AdminAccountDto; roles: RoleDto[]; servers: ServerDto[]; mine: readonly Permission[]; selfId: string; reload: () => void }) {
+function Row({ a, servers, databases, allDbs, roles, mine, selfId, reload }: { a: AdminAccountDto; roles: RoleDto[]; servers: ServerDto[]; databases: GrantableDatabaseDto[]; allDbs: boolean; mine: readonly Permission[]; selfId: string; reload: () => void }) {
   const { t, tn } = useT();
   const { confirm: ask } = useDialogs();
   const [openId, setOpenId] = useUrlOpen('admin');
   const open = openId === a.id;
-  const [draft, setDraft] = useState<AccessDraft>({ roleId: a.roleId, permissions: new Set(a.permissions), allServers: a.allServers, serverIds: new Set(a.serverIds) });
+  const [draft, setDraft] = useState<AccessDraft>({ roleId: a.roleId, permissions: new Set(a.permissions), allServers: a.allServers, serverIds: new Set(a.serverIds), allDatabases: a.allDatabases, databaseIds: new Set(a.databaseIds) });
   const role = roles.find((x) => x.id === a.roleId);
   const [pw, setPw] = useState('');
   const [err, setErr] = useState(''); const [ok, setOk] = useState('');
@@ -39,13 +39,13 @@ function Row({ a, servers, roles, mine, selfId, reload }: { a: AdminAccountDto; 
             {a.id === selfId && <span className="text-xs text-muted">{t('admins-page.you')}</span>}
             {a.disabled && <span className="rounded-full bg-danger/15 px-2 py-0.5 text-xs text-danger">{t('admins-page.disabled')}</span>}
           </p>
-          <p className="text-xs text-muted">{a.isOwner ? t('admins-page.fullAccessEverything') : `${role ? `${role.name} · ` : ''}${tn('admins-page.permissions', a.permissions.length)} · ${a.allServers ? t('admins-page.allServers') : tn('admins-page.servers', a.serverIds.length)}`} · {a.totpEnabled ? t('admins-page.2fa') : t('admins-page.2faOff')} {t('admins-page.created', { timeAgo: timeAgo(a.createdAt) })}</p>
+          <p className="text-xs text-muted">{a.isOwner ? t('admins-page.fullAccessEverything') : `${role ? `${role.name} · ` : ''}${tn('admins-page.permissions', a.permissions.length)} · ${a.allServers ? t('admins-page.allServers') : tn('admins-page.servers', a.serverIds.length)}${usesDatabasePermissions(a.permissions) ? ` · ${a.allDatabases ? t('admins-page.allDatabases') : tn('admins-page.databases', a.databaseIds.length)}` : ''}`} · {a.totpEnabled ? t('admins-page.2fa') : t('admins-page.2faOff')} {t('admins-page.created', { timeAgo: timeAgo(a.createdAt) })}</p>
         </div>
         {!locked && <Button size="sm" variant="secondary" onClick={() => setOpenId(open ? '' : a.id)} aria-expanded={open}>{open ? t('admins-page.close') : t('common.edit')}</Button>}
       </div>
       {open && !locked && (
         <div className="space-y-4 border-t border-border pt-4">
-          <PermissionPicker draft={draft} setDraft={setDraft} mine={mine} servers={servers} roles={roles} />
+          <PermissionPicker draft={draft} setDraft={setDraft} mine={mine} servers={servers} databases={databases} mayGiveAllDatabases={allDbs} roles={roles} />
           <div className="flex flex-wrap items-end gap-3">
             <Button size="sm" onClick={() => void run(() => api('PATCH', `/admins/${a.id}`, body(draft)))}>{t('admins-page.savePermissions')}</Button>
             <Button size="sm" variant="secondary" onClick={() => void run(() => api('PATCH', `/admins/${a.id}`, { disabled: !a.disabled }), a.disabled ? t('admins-page.enabled') : t('admins-page.disabledSignedOut'))}>{a.disabled ? t('admins-page.enableAccount') : t('admins-page.disableAccount')}</Button>
@@ -68,12 +68,13 @@ export default function AdminsPage() {
   const [rows, setRows] = useState<AdminAccountDto[] | null>(null);
   const [servers, setServers] = useState<ServerDto[]>([]);
   const [roles, setRoles] = useState<RoleDto[]>([]);
+  const [databases, setDatabases] = useState<GrantableDatabaseDto[]>([]);
   const [error, setError] = useState('');
   const [creating, setCreating] = useUrlOpen('add');
   const [name, setName] = useState(''); const [pw, setPw] = useState('');
-  const [draft, setDraft] = useState<AccessDraft>({ roleId: null, permissions: new Set<Permission>(['servers.view']), allServers: false, serverIds: new Set() });
+  const [draft, setDraft] = useState<AccessDraft>({ roleId: null, permissions: new Set<Permission>(['servers.view']), allServers: false, serverIds: new Set(), allDatabases: false, databaseIds: new Set() });
   const load = useCallback(() => Promise.all([api<AdminAccountDto[]>('GET', '/admins'), api<RoleDto[]>('GET', '/roles')]).then(([a, r]) => { setRows(a); setRoles(r); setError(''); }).catch((e) => setError((e as Error).message)), []);
-  useEffect(() => { void load(); api<Paginated<ServerDto>>('GET', '/servers?pageSize=100').then((r) => setServers(r.items)).catch(() => setServers([])); }, [load]);
+  useEffect(() => { void load(); api<Paginated<ServerDto>>('GET', '/servers?pageSize=100').then((r) => setServers(r.items)).catch(() => setServers([])); api<GrantableDatabaseDto[]>('GET', '/admins/databases').then(setDatabases).catch(() => setDatabases([])); }, [load]);
   if (!me) return null;
   async function create(e: FormEvent) {
     e.preventDefault(); setError('');
@@ -93,12 +94,12 @@ export default function AdminsPage() {
             <div><Label htmlFor="an">{t('admins-page.username')}</Label><Input id="an" required pattern="[A-Za-z0-9_.\-]{3,32}" value={name} onChange={(e) => setName(e.target.value)} /></div>
             <div><Label htmlFor="ap">{t('admins-page.initialPassword')}</Label><Input id="ap" type="password" required minLength={12} autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} /></div>
           </div>
-          <PermissionPicker draft={draft} setDraft={setDraft} mine={me.permissions} servers={servers} roles={roles} />
+          <PermissionPicker draft={draft} setDraft={setDraft} mine={me.permissions} servers={servers} databases={databases} mayGiveAllDatabases={me.allDatabases} roles={roles} />
           <Button type="submit">{t('admins-page.createAdministrator')}</Button>
         </form></Card>
       )}
       {rows !== null && <RolesCard roles={roles} mine={me.permissions} reload={() => void load()} />}
-      {rows === null ? <p className="text-sm text-muted">{t('common.loading')}</p> : <div className="grid items-start gap-4 xl:grid-cols-2">{rows.map((a) => <Row key={a.id} a={a} roles={roles} servers={servers} mine={me.permissions} selfId={me.id} reload={() => void load()} />)}</div>}
+      {rows === null ? <p className="text-sm text-muted">{t('common.loading')}</p> : <div className="grid items-start gap-4 xl:grid-cols-2">{rows.map((a) => <Row key={a.id} a={a} roles={roles} servers={servers} databases={databases} allDbs={me.allDatabases} mine={me.permissions} selfId={me.id} reload={() => void load()} />)}</div>}
     </div>
   );
 }

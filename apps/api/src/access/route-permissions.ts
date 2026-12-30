@@ -293,6 +293,7 @@ export const ROUTES: Array<[string, string, Requirement, KeyRule?]> = [
   ['POST', '/updates/nodes/:nodeId/daemon', G('updates.manage')],
   // administrators and alerts
   ['GET', '/admins', G('admins.manage'), READ],
+  ['GET', '/admins/databases', G('admins.manage'), READ],
   ['POST', '/admins', G('admins.manage'), PERSON],
   ['PATCH', '/admins/:id', G('admins.manage'), PERSON],
   ['DELETE', '/admins/:id', G('admins.manage'), PERSON],

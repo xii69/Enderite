@@ -31,12 +31,12 @@ export function labelItems(items: RawItem[] | null, names: Map<string, string>, 
   });
 }
 
-export function shapeDataRoot(raw: RawDataRoot, names: Map<string, string>, visible: Set<string> | null, serviceNames: Map<string, string>, javaNames: Map<string, string>): StorageDataRootDto {
+export function shapeDataRoot(raw: RawDataRoot, names: Map<string, string>, visible: Set<string> | null, serviceNames: Map<string, string>, javaNames: Map<string, string>, visibleServices: Set<string> | null = null): StorageDataRootDto {
   return {
     path: raw.path,
     servers: labelItems(raw.servers, names, visible, { orphans: true }),
     backups: labelItems(raw.backups, names, visible, { orphans: true }),
-    services: (raw.services ?? []).map((s) => ({ ...s, name: serviceNames.get(s.id) ?? null, orphan: !serviceNames.has(s.id) })),
+    services: (raw.services ?? []).map((s) => ({ ...s, name: !visibleServices || visibleServices.has(s.id) ? serviceNames.get(s.id) ?? null : null, orphan: !serviceNames.has(s.id) })),
     java: (raw.java ?? []).map((s) => ({ ...s, name: javaNames.get(s.id) ?? null, orphan: !javaNames.has(s.id) })),
     console: raw.console, import: raw.import, quota: raw.quota, other: raw.other, physical: raw.physical,
   };
@@ -57,7 +57,7 @@ export class StorageService {
   }
 
   /** visible: ids of the servers the administrator may see by name; null means all of them. */
-  async get(nodeId: string, visible: string[] | null): Promise<StorageDto> {
+  async get(nodeId: string, visible: string[] | null, visibleDbs: string[] | null): Promise<StorageDto> {
     const { node, client } = await this.daemon(nodeId);
     let raw: RawStorage;
     try { raw = await client.request<RawStorage>('GET', '/v1/storage', undefined, { timeoutMs: 40_000 }); } catch (e) { this.wrap(e); }
@@ -70,7 +70,7 @@ export class StorageService {
     const vis = visible === null ? null : new Set(visible);
     const result: StorageScanResultDto | null = raw.scan.result
       ? { startedAt: raw.scan.result.startedAt, finishedAt: raw.scan.result.finishedAt, partial: raw.scan.result.partial, host: raw.scan.result.host ?? null,
-          dataRoot: raw.scan.result.dataRoot ? shapeDataRoot(raw.scan.result.dataRoot, names, vis, new Map(dbs.map((d) => [d.id, d.name])), new Map(runtimes.map((r) => [r.id, r.name]))) : null }
+          dataRoot: raw.scan.result.dataRoot ? shapeDataRoot(raw.scan.result.dataRoot, names, vis, new Map(dbs.map((d) => [d.id, d.name])), new Map(runtimes.map((r) => [r.id, r.name])), visibleDbs && new Set(visibleDbs)) : null }
       : null;
     return {
       nodeId, nodeName: node.name, dataRoot: raw.dataRoot, filesystems: raw.filesystems ?? [],

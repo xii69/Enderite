@@ -23,8 +23,9 @@ const POLICIES = ['noeviction', 'allkeys-lru', 'allkeys-lfu', 'volatile-lru', 'v
 // ───────── list + create ─────────
 export function DatabaseListPage({ kind }: { kind: DbKindName }) {
   const { t: tx } = useT();
-  const { can } = useAuth();
+  const { can, me } = useAuth();
   const manage = can(kind === 'MARIADB' ? 'databases.manage' : 'redis.manage');
+  const canAdd = manage && !!me?.allDatabases; // someone limited to chosen databases cannot add one
   const router = useRouter();
   const label = KIND_LABEL[kind];
   const [data, setData] = useState<{ instances: DbInstanceDto[]; defaults: { image: string; memoryMb: number; maxConnections?: number | null } } | null>(null);
@@ -67,10 +68,10 @@ export function DatabaseListPage({ kind }: { kind: DbKindName }) {
           <h1 className="text-xl font-semibold">{kind === 'MARIADB' ? tx('db-pages.databases') : 'Redis'}</h1>
           <p className="mt-1 text-sm text-muted">{kind === 'MARIADB' ? tx('db-pages.mariadbServersPluginsLike') : tx('db-pages.redisServersCachesCross')}</p>
         </div>
-        {manage && <Button onClick={() => setShow(!show)}><Plus size={14} />{tx('db-pages.add', { label })}</Button>}
+        {canAdd && <Button onClick={() => setShow(!show)}><Plus size={14} />{tx('db-pages.add', { label })}</Button>}
       </div>
 
-      {show && manage && (
+      {show && canAdd && (
         <Card className="mt-5">
           <form onSubmit={(e) => { e.preventDefault(); void create(); }}>
             <div className="grid gap-3 sm:grid-cols-2">

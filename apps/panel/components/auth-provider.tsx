@@ -6,7 +6,7 @@ import { useAppearance, type AccountAppearance } from '@/components/appearance-p
 
 import type { Permission } from '@enderite/shared';
 import { hasPermission } from '@/lib/permissions';
-export interface Me { id: string; username: string; totpEnabled: boolean; mfaVerified: boolean; isOwner: boolean; permissions: Permission[]; allServers: boolean; preferences?: AccountAppearance }
+export interface Me { id: string; username: string; totpEnabled: boolean; mfaVerified: boolean; isOwner: boolean; permissions: Permission[]; allServers: boolean; allDatabases: boolean; preferences?: AccountAppearance }
 interface AuthCtx { me: Me | null; refresh: () => Promise<void>; logout: () => Promise<void>; can: (...p: Permission[]) => boolean }
 const Ctx = createContext<AuthCtx>({ me: null, refresh: async () => {}, logout: async () => {}, can: () => false });
 export const useAuth = () => useContext(Ctx);

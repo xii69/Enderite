@@ -9,6 +9,8 @@ export class CreateAdminDto {
   @ApiPropertyOptional({ description: 'The role the permissions come from, instead of permissions' }) @IsOptional() @IsUUID() roleId?: string;
   @ApiProperty() @IsBoolean() allServers: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) serverIds?: string[];
+  @ApiPropertyOptional({ description: 'May use every MariaDB and Redis instance; omit for what you have yourself' }) @IsOptional() @IsBoolean() allDatabases?: boolean;
+  @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) databaseIds?: string[];
 }
 
 export class UpdateAdminDto {
@@ -16,6 +18,8 @@ export class UpdateAdminDto {
   @ApiPropertyOptional({ nullable: true, type: String, description: 'Give a role, instead of permissions. null takes the role away and leaves the permissions as they are.' }) @IsOptional() @IsUUID() roleId?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() allServers?: boolean;
   @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) serverIds?: string[];
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() allDatabases?: boolean;
+  @ApiPropertyOptional({ isArray: true }) @IsOptional() @IsArray() @ArrayMaxSize(1000) @IsUUID('all', { each: true }) databaseIds?: string[];
   @ApiPropertyOptional() @IsOptional() @IsBoolean() disabled?: boolean;
   @ApiPropertyOptional({ description: 'Sets a new password and signs the administrator out everywhere' }) @IsOptional() @IsString() @Length(12, 200) newPassword?: string;
 }
