@@ -11,8 +11,12 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"runtime"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -129,7 +133,16 @@ func lineClock(l string) int {
 
 // eachLine calls fn for every line until it returns false. Long lines are cut; invalid UTF-8 is replaced. ctx bounds the time.
 func eachLine(ctx context.Context, r io.Reader, fn func(n int, line []byte) bool) error {
-	br := bufio.NewReaderSize(r, 64<<10)
+	br := lineReaders.Get().(*bufio.Reader)
+	br.Reset(r)
+	defer func() { br.Reset(nil); lineReaders.Put(br) }()
+	return readLines(ctx, br, fn)
+}
+
+// lineReaders are reused: a search opens tens of thousands of files.
+var lineReaders = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 64<<10) }}
+
+func readLines(ctx context.Context, br *bufio.Reader, fn func(n int, line []byte) bool) error {
 	line := make([]byte, 0, 1024)
 	n := 0
 	cut := false
@@ -301,8 +314,6 @@ type GrepResult struct {
 	Stopped string `json:"stopped"`
 }
 
-var errStopSearch = errors.New("stop")
-
 // Grep searches text files at or below rel for a literal text. glob filters on the file name, or on the whole path when it
 // contains a slash.
 func (m *Manager) Grep(ctx context.Context, id, rel, query, glob string, ignoreCase bool, max int) (*GrepResult, error) {
@@ -341,58 +352,7 @@ func (m *Manager) Grep(ctx context.Context, id, rel, query, glob string, ignoreC
 	if ignoreCase {
 		needle = bytes.ToLower(needle)
 	}
-	seen := 0
-	var walk func(p string, depth int) error
-	walk = func(p string, depth int) error {
-		if ctx.Err() != nil {
-			res.Stopped = "time"
-			return errStopSearch
-		}
-		st, err := root.Lstat(p)
-		if err != nil || depth > maxDepth {
-			return nil
-		}
-		if st.IsDir() {
-			d, err := root.Open(p)
-			if err != nil {
-				return nil
-			}
-			names, _ := d.Readdirnames(-1)
-			d.Close()
-			sort.Strings(names)
-			for _, n := range names {
-				if p == "." && quota.Reserved(m.Dir(id), n) {
-					continue
-				}
-				if err := walk(path.Join(p, n), depth+1); err != nil {
-					return err
-				}
-			}
-			return nil
-		}
-		if !st.Mode().IsRegular() {
-			return nil
-		}
-		if seen++; seen > maxGrepFiles {
-			res.Stopped = "files"
-			return errStopSearch
-		}
-		if glob != "" {
-			name := path.Base(p)
-			if strings.Contains(glob, "/") {
-				name = p
-			}
-			if ok, _ := path.Match(strings.TrimPrefix(glob, "/"), name); !ok {
-				return nil
-			}
-		}
-		if st.Size() > maxGrepFile {
-			res.Skipped++
-			return nil
-		}
-		return grepFile(ctx, root, p, needle, ignoreCase, max, res)
-	}
-	if err := walk(rel, 1); err != nil && err != errStopSearch {
+	if err := m.search(ctx, id, root, rel, glob, needle, ignoreCase, max, res); err != nil {
 		return nil, err
 	}
 	if errors.Is(ctx.Err(), context.Canceled) {
@@ -401,27 +361,191 @@ func (m *Manager) Grep(ctx context.Context, id, rel, query, glob string, ignoreC
 	return res, nil
 }
 
-func grepFile(ctx context.Context, root *os.Root, p string, needle []byte, ignoreCase bool, max int, res *GrepResult) error {
-	f, err := openRegular(root, p)
+// grepDir is an open folder, closed when the last search of a file in it is done. Opening files inside it saves resolving
+// the whole path again for every file.
+type grepDir struct {
+	root *os.Root
+	refs atomic.Int32
+}
+
+func (d *grepDir) release() {
+	if d.refs.Add(-1) == 0 {
+		d.root.Close()
+	}
+}
+
+type grepTask struct {
+	dir        *grepDir
+	name, path string
+	found      GrepResult // what this one file adds
+	done       chan struct{}
+}
+
+// search walks rel in name order and searches several files at once. The results are put together in walking order, so the
+// answer is the same as searching one file after the other.
+func (m *Manager) search(ctx context.Context, id string, root *os.Root, rel, glob string, needle []byte, ignoreCase bool, max int, res *GrepResult) error {
+	info, err := root.Lstat(rel)
+	if err != nil {
+		return wrapFS(err)
+	}
+	workers := min(4, runtime.NumCPU())
+	stopCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	work := make(chan *grepTask, workers)
+	order := make(chan *grepTask, 4*workers) // bounds how far the walk runs ahead
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for t := range work {
+				if stopCtx.Err() == nil {
+					grepFile(stopCtx, t.dir.root, t.name, t.path, needle, ignoreCase, max, &t.found)
+				}
+				t.dir.release()
+				close(t.done)
+			}
+		}()
+	}
+
+	tooMany := false
+	go func() {
+		defer close(order)
+		defer close(work)
+		seen := 0
+		queue := func(d *grepDir, name, p string) bool {
+			if seen++; seen > maxGrepFiles {
+				tooMany = true
+				return false
+			}
+			if glob != "" {
+				n := name
+				if strings.Contains(glob, "/") {
+					n = p
+				}
+				if ok, _ := path.Match(strings.TrimPrefix(glob, "/"), n); !ok {
+					return true
+				}
+			}
+			t := &grepTask{dir: d, name: name, path: p, done: make(chan struct{})}
+			select {
+			case order <- t:
+			case <-stopCtx.Done():
+				return false
+			}
+			d.refs.Add(1)
+			work <- t // the workers drain this even after stop
+			return true
+		}
+		var walk func(parent *os.Root, name, p string, depth int) bool
+		walk = func(parent *os.Root, name, p string, depth int) bool {
+			if stopCtx.Err() != nil {
+				return false
+			}
+			if depth > maxDepth {
+				return true
+			}
+			sub, err := parent.OpenRoot(name)
+			if err != nil {
+				return true
+			}
+			d := &grepDir{root: sub}
+			d.refs.Store(1)
+			defer d.release()
+			f, err := sub.Open(".")
+			if err != nil {
+				return true
+			}
+			entries, _ := f.ReadDir(-1)
+			f.Close()
+			slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+			for _, e := range entries {
+				n := e.Name()
+				if p == "." && quota.Reserved(m.Dir(id), n) {
+					continue
+				}
+				switch {
+				case e.IsDir():
+					if !walk(sub, n, path.Join(p, n), depth+1) {
+						return false
+					}
+				case e.Type().IsRegular():
+					if !queue(d, n, path.Join(p, n)) {
+						return false
+					}
+				}
+			}
+			return true
+		}
+		switch {
+		case info.IsDir():
+			walk(root, rel, rel, 1)
+		case info.Mode().IsRegular():
+			sub, err := root.OpenRoot(path.Dir(rel))
+			if err != nil {
+				return
+			}
+			d := &grepDir{root: sub}
+			d.refs.Store(1)
+			defer d.release()
+			queue(d, path.Base(rel), rel)
+		}
+	}()
+
+	matchesFull := false
+	for t := range order {
+		<-t.done
+		if matchesFull || ctx.Err() != nil {
+			continue
+		}
+		res.Files += t.found.Files
+		res.Skipped += t.found.Skipped
+		full := t.found.Stopped == "matches"
+		for _, mt := range t.found.Matches {
+			if len(res.Matches) >= max {
+				full = true
+				break
+			}
+			res.Matches = append(res.Matches, mt)
+		}
+		if full {
+			matchesFull = true
+			stop()
+		}
+	}
+	wg.Wait()
+	switch {
+	case matchesFull:
+		res.Stopped = "matches"
+	case ctx.Err() != nil:
+		res.Stopped = "time"
+	case tooMany:
+		res.Stopped = "files"
+	}
+	return nil
+}
+
+func grepFile(ctx context.Context, root *os.Root, name, p string, needle []byte, ignoreCase bool, max int, res *GrepResult) {
+	f, err := openRegular(root, name)
 	if err != nil {
 		res.Skipped++
-		return nil
+		return
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil || !st.Mode().IsRegular() {
+	st, err := f.Stat()
+	if err != nil || !st.Mode().IsRegular() || st.Size() > maxGrepFile {
 		res.Skipped++
-		return nil
+		return
 	}
-	head := make([]byte, 8000)
-	n, _ := io.ReadFull(f, head)
-	head = head[:n]
-	if bytes.IndexByte(head, 0) >= 0 {
+	br := lineReaders.Get().(*bufio.Reader)
+	br.Reset(io.LimitReader(f, maxGrepFile))
+	defer func() { br.Reset(nil); lineReaders.Put(br) }()
+	if head, _ := br.Peek(8000); bytes.IndexByte(head, 0) >= 0 {
 		res.Skipped++
-		return nil
+		return
 	}
 	res.Files++
-	stopped := false
-	err = eachLine(ctx, io.MultiReader(bytes.NewReader(head), io.LimitReader(f, maxGrepFile)), func(n int, line []byte) bool {
+	_ = readLines(ctx, br, func(n int, line []byte) bool {
 		hay := line
 		if ignoreCase {
 			hay = bytes.ToLower(line)
@@ -431,21 +555,12 @@ func grepFile(ctx context.Context, root *os.Root, p string, needle []byte, ignor
 			return true
 		}
 		if len(res.Matches) >= max {
-			stopped = true
+			res.Stopped = "matches"
 			return false
 		}
 		res.Matches = append(res.Matches, GrepMatch{Path: p, Line: n, Text: snippet(line, i)})
 		return true
 	})
-	if stopped {
-		res.Stopped = "matches"
-		return errStopSearch
-	}
-	if err != nil && ctx.Err() != nil {
-		res.Stopped = "time"
-		return errStopSearch
-	}
-	return nil
 }
 
 // snippet cuts a long line down to the part around the match.

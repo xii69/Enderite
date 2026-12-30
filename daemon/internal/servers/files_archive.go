@@ -3,7 +3,6 @@ package servers
 import (
 	"archive/tar"
 	"archive/zip"
-	"compress/flate"
 	"compress/gzip"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/xii69/enderite/daemon/internal/pflate"
 	"github.com/xii69/enderite/daemon/internal/quota"
 )
 
@@ -254,7 +254,7 @@ func (m *Manager) ZipTo(id string, paths []string, w io.Writer, skip string, p p
 		total += n
 	}
 	zw := zip.NewWriter(w)
-	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) { return flate.NewWriter(out, 5) })
+	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) { return pflate.NewWriter(out, 5, pflate.Workers()), nil })
 	var done int64
 	for _, s := range srcs {
 		if err := m.zipTree(root, s, path.Base(s), zw, skip, 1, &done, total, p); err != nil {

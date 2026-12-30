@@ -24,6 +24,8 @@ const (
 
 func (m *Manager) archivePath(id string) string { return filepath.Join(m.Root, "console", id+".log") }
 
+var lineBreaks = strings.NewReplacer("\r", "", "\n", " ")
+
 // archive appends lines to the server's console archive, rotating when the file is full.
 func (m *Manager) archive(id string, lines ...string) {
 	if len(lines) == 0 || !ValidID(id) {
@@ -52,7 +54,9 @@ func (m *Manager) archive(id string, lines ...string) {
 		if len(l) > maxArchivedLine {
 			l = l[:maxArchivedLine] + "…"
 		}
-		l = strings.NewReplacer("\r", "", "\n", " ").Replace(l)
+		if strings.ContainsAny(l, "\r\n") {
+			l = lineBreaks.Replace(l)
+		}
 		b.WriteString(l)
 		b.WriteByte('\n')
 	}
@@ -245,13 +249,24 @@ func (m *Manager) record(ctx context.Context, id, startedAt string) {
 			match = f
 		}
 	}
-	_ = m.Docker.LogsFollow(ctx, ContainerName(id), -1, since, func(l string) {
-		m.archive(id, l)
+	// Lines that arrive together are written together: one write per line cost several system calls each while a server was
+	// starting up and printing thousands of them.
+	var batch []string
+	write := func() {
+		if len(batch) > 0 {
+			m.archive(id, batch...)
+			batch = batch[:0]
+		}
+	}
+	follow := docker.WithStreamHooks(ctx, docker.StreamHooks{Idle: write})
+	_ = m.Docker.LogsFollow(follow, ContainerName(id), -1, since, func(l string) {
+		if batch = append(batch, l); len(batch) >= 500 {
+			write()
+		}
 		if !done && match(l) {
 			done = true
 			m.markReady(id, startedAt)
 		}
 	})
+	write()
 }
-
-var _ = docker.ErrNotFound

@@ -789,15 +789,20 @@ func New(d Deps) http.Handler {
 				l = l[:8192] + "…"
 			}
 			_ = enc.Encode(map[string]string{"line": l})
-			_ = rc.Flush()
 		}
+		// Lines are sent when the engine has no more waiting, not one network write per line. The headers go out as soon as the
+		// stream is open: a quiet server must not look like one that does not answer.
+		ctx := docker.WithStreamHooks(r.Context(), docker.StreamHooks{
+			Opened: func() { begin(); _ = rc.Flush() },
+			Idle:   func() { _ = rc.Flush() },
+		})
 		switch {
 		case hasBefore:
-			err = d.Servers.ConsoleBeforeRun(r.Context(), id, before, emit)
+			err = d.Servers.ConsoleBeforeRun(ctx, id, before, emit)
 		case hasRun:
-			err = d.Servers.ConsoleRun(r.Context(), id, runTail, emit)
+			err = d.Servers.ConsoleRun(ctx, id, runTail, emit)
 		default:
-			err = d.Servers.Console(r.Context(), id, tail, fromStart, emit)
+			err = d.Servers.Console(ctx, id, tail, fromStart, emit)
 		}
 		if err != nil && !started {
 			fail(w, err)

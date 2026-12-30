@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -25,10 +26,17 @@ type Client struct {
 	socket string
 	http   *http.Client // short timeout, for API calls
 	long   *http.Client // no overall timeout, for image pulls (bounded by context)
+
+	cpu cpuHistory
+
+	verMu sync.Mutex
+	ver   string
+	verAt time.Time
 }
 
 func New(socket string) *Client {
-	tr := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	// Keep enough idle connections for the panel's parallel status calls (the default is two).
+	tr := &http.Transport{MaxIdleConns: 32, MaxIdleConnsPerHost: 32, IdleConnTimeout: 90 * time.Second, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 	}}
 	return &Client{socket: socket, http: &http.Client{Timeout: 60 * time.Second, Transport: tr}, long: &http.Client{Transport: tr}}
@@ -78,12 +86,25 @@ func (c *Client) do(ctx context.Context, cl *http.Client, method, path string, b
 	return resp.StatusCode, nil
 }
 
-// Version returns the Docker Engine version, or an error if the engine is unreachable.
+// Version returns the Docker Engine version, or an error if the engine is unreachable. Whether it is reachable is checked
+// every time (with the cheap ping); the version number, which is slow to ask for, is remembered for a minute.
 func (c *Client) Version(ctx context.Context) (string, error) {
+	if _, err := c.do(ctx, c.http, "GET", "/_ping", nil, nil); err != nil {
+		return "", err
+	}
+	c.verMu.Lock()
+	ver, at := c.ver, c.verAt
+	c.verMu.Unlock()
+	if ver != "" && time.Since(at) < time.Minute {
+		return ver, nil
+	}
 	var v struct{ Version string }
 	if _, err := c.do(ctx, c.http, "GET", "/version", nil, &v); err != nil {
 		return "", err
 	}
+	c.verMu.Lock()
+	c.ver, c.verAt = v.Version, time.Now()
+	c.verMu.Unlock()
 	return v.Version, nil
 }
 
@@ -393,6 +414,31 @@ func DemuxEach(r io.Reader, fn func(string)) error {
 	}
 }
 
+// StreamHooks tell the caller of LogsFollow about the stream itself. Both run on the goroutine that called LogsFollow.
+type StreamHooks struct {
+	Opened func() // the engine accepted the request; lines may follow
+	Idle   func() // every line received so far has been delivered and the next read may wait
+}
+
+type hooksKey struct{}
+
+// WithStreamHooks attaches hooks to the context given to LogsFollow.
+func WithStreamHooks(ctx context.Context, h StreamHooks) context.Context {
+	return context.WithValue(ctx, hooksKey{}, h)
+}
+
+type idleReader struct {
+	br   *bufio.Reader
+	idle func()
+}
+
+func (r idleReader) Read(p []byte) (int, error) {
+	if r.br.Buffered() == 0 {
+		r.idle()
+	}
+	return r.br.Read(p)
+}
+
 // LogsFollow streams the container's combined stdout/stderr, calling fn per line, until ctx is cancelled or the
 // container stops (the engine then closes the stream). tail < 0 means all lines; since is a unix time with optional
 // fractional seconds ("" = no lower bound).
@@ -417,7 +463,15 @@ func (c *Client) LogsFollow(ctx context.Context, id string, tail int, since stri
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf("docker logs: %d", resp.StatusCode)
 	}
-	err = DemuxEach(resp.Body, fn)
+	hooks, _ := ctx.Value(hooksKey{}).(StreamHooks)
+	if hooks.Opened != nil {
+		hooks.Opened()
+	}
+	var body io.Reader = resp.Body
+	if hooks.Idle != nil {
+		body = idleReader{bufio.NewReaderSize(resp.Body, 32<<10), hooks.Idle}
+	}
+	err = DemuxEach(body, fn)
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -513,43 +567,72 @@ func MemoryBreakdown(m map[string]uint64) (anon, file, shmem, kernel uint64) {
 	return
 }
 
-// StatsOnce returns one real sample. CPU% is relative to one core (100 = one full core), matching `docker stats`.
-func (c *Client) StatsOnce(ctx context.Context, id string) (*Stats, error) {
-	var raw struct {
-		CPUStats struct {
-			CPUUsage struct {
-				TotalUsage uint64 `json:"total_usage"`
-			} `json:"cpu_usage"`
-			SystemUsage    uint64 `json:"system_cpu_usage"`
-			OnlineCPUs     uint64 `json:"online_cpus"`
-			ThrottlingData struct {
-				Periods          uint64 `json:"periods"`
-				ThrottledPeriods uint64 `json:"throttled_periods"`
-				ThrottledTime    uint64 `json:"throttled_time"`
-			} `json:"throttling_data"`
-		} `json:"cpu_stats"`
-		PreCPUStats struct {
-			CPUUsage struct {
-				TotalUsage uint64 `json:"total_usage"`
-			} `json:"cpu_usage"`
-			SystemUsage uint64 `json:"system_cpu_usage"`
-		} `json:"precpu_stats"`
-		MemoryStats struct {
-			Usage uint64            `json:"usage"`
-			Limit uint64            `json:"limit"`
-			Stats map[string]uint64 `json:"stats"`
-		} `json:"memory_stats"`
-		Networks map[string]struct {
-			RxBytes uint64 `json:"rx_bytes"`
-			TxBytes uint64 `json:"tx_bytes"`
-		} `json:"networks"`
-		PidsStats struct {
-			Current uint64 `json:"current"`
-		} `json:"pids_stats"`
+type rawStats struct {
+	CPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemUsage    uint64 `json:"system_cpu_usage"`
+		OnlineCPUs     uint64 `json:"online_cpus"`
+		ThrottlingData struct {
+			Periods          uint64 `json:"periods"`
+			ThrottledPeriods uint64 `json:"throttled_periods"`
+			ThrottledTime    uint64 `json:"throttled_time"`
+		} `json:"throttling_data"`
+	} `json:"cpu_stats"`
+	PreCPUStats struct {
+		CPUUsage struct {
+			TotalUsage uint64 `json:"total_usage"`
+		} `json:"cpu_usage"`
+		SystemUsage uint64 `json:"system_cpu_usage"`
+	} `json:"precpu_stats"`
+	MemoryStats struct {
+		Usage uint64            `json:"usage"`
+		Limit uint64            `json:"limit"`
+		Stats map[string]uint64 `json:"stats"`
+	} `json:"memory_stats"`
+	Networks map[string]struct {
+		RxBytes uint64 `json:"rx_bytes"`
+		TxBytes uint64 `json:"tx_bytes"`
+	} `json:"networks"`
+	PidsStats struct {
+		Current uint64 `json:"current"`
+	} `json:"pids_stats"`
+}
+
+func (c *Client) sample(ctx context.Context, id string) (*rawStats, cpuSample, error) {
+	var raw rawStats
+	// one-shot answers at once. An engine too old to know it takes two samples itself and fills precpu_stats.
+	if _, err := c.do(ctx, c.http, "GET", "/containers/"+url.PathEscape(id)+"/stats?stream=false&one-shot=true", nil, &raw); err != nil {
+		return nil, cpuSample{}, err
 	}
-	// stream=false makes the engine take two samples ~1s apart so precpu_stats is populated.
-	if _, err := c.do(ctx, c.http, "GET", "/containers/"+url.PathEscape(id)+"/stats?stream=false", nil, &raw); err != nil {
+	return &raw, cpuSample{at: time.Now(), total: raw.CPUStats.CPUUsage.TotalUsage, system: raw.CPUStats.SystemUsage}, nil
+}
+
+// StatsOnce returns one real sample. CPU% is relative to one core (100 = one full core), matching `docker stats`; it covers
+// the time since the previous call for this container (between one and thirty seconds).
+func (c *Client) StatsOnce(ctx context.Context, id string) (*Stats, error) {
+	raw, cur, err := c.sample(ctx, id)
+	if err != nil {
 		return nil, err
+	}
+	base := cpuSample{total: raw.PreCPUStats.CPUUsage.TotalUsage, system: raw.PreCPUStats.SystemUsage}
+	if base.system == 0 && cur.system > 0 {
+		b, ok := c.cpu.baseline(id, cur)
+		if !ok { // nothing to compare with yet: measure over a short moment
+			c.cpu.add(id, cur)
+			select {
+			case <-time.After(cpuFirstIn):
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			b = cur
+			if raw, cur, err = c.sample(ctx, id); err != nil {
+				return nil, err
+			}
+		}
+		base = b
+		c.cpu.add(id, cur)
 	}
 	var rx, tx uint64
 	for _, n := range raw.Networks {
@@ -566,8 +649,8 @@ func (c *Client) StatsOnce(ctx context.Context, id string) (*Stats, error) {
 			break
 		}
 	}
-	cpuDelta := float64(raw.CPUStats.CPUUsage.TotalUsage) - float64(raw.PreCPUStats.CPUUsage.TotalUsage)
-	sysDelta := float64(raw.CPUStats.SystemUsage) - float64(raw.PreCPUStats.SystemUsage)
+	cpuDelta := float64(cur.total) - float64(base.total)
+	sysDelta := float64(cur.system) - float64(base.system)
 	if cpuDelta > 0 && sysDelta > 0 {
 		s.CPUPercent = cpuDelta / sysDelta * float64(raw.CPUStats.OnlineCPUs) * 100
 	}

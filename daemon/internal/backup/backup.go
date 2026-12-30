@@ -18,8 +18,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
+	"github.com/xii69/enderite/daemon/internal/fswalk"
 	"github.com/xii69/enderite/daemon/internal/jobs"
+	"github.com/xii69/enderite/daemon/internal/pflate"
 	"github.com/xii69/enderite/daemon/internal/quota"
 	"github.com/xii69/enderite/daemon/internal/s3"
 )
@@ -164,27 +167,19 @@ func (s *Service) create(ctx context.Context, jobID, serverID string, req Create
 	fsys := root.FS()
 
 	// Pass 1: total size for progress.
-	var total int64
-	_ = fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() && quota.Reserved(srvDir, p) {
-			return fs.SkipDir
-		}
-		if p != "." && excluded(req.Exclude, p) {
-			if d.IsDir() {
-				return fs.SkipDir
-			}
-			return nil
+	var sum atomic.Int64
+	fswalk.Entries(fsys, ".", func() bool { return ctx.Err() != nil }, func(p string, d fs.DirEntry) bool {
+		if (d.IsDir() && quota.Reserved(srvDir, p)) || excluded(req.Exclude, p) {
+			return false
 		}
 		if d.Type().IsRegular() {
 			if info, err := d.Info(); err == nil {
-				total += info.Size()
+				sum.Add(info.Size())
 			}
 		}
-		return nil
+		return true
 	})
+	total := sum.Load()
 
 	dst := s.File(serverID, req.BackupID)
 	if err := os.MkdirAll(filepath.Dir(dst), 0o750); err != nil {
@@ -197,11 +192,14 @@ func (s *Service) create(ctx context.Context, jobID, serverID string, req Create
 	}
 	cleanup := func() { out.Close(); os.Remove(part) }
 	hw := &hashingWriter{w: out, h: sha256.New()}
-	gz := gzip.NewWriter(hw)
+	gz := pflate.NewGzipWriter(hw, pflate.Workers())
 	tw := tar.NewWriter(gz)
 
 	var done int64
 	skipped := 0
+	files := fswalk.NewOpener(root)
+	defer files.Close()
+	buf := make([]byte, 128<<10)
 	walkErr := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -230,7 +228,7 @@ func (s *Service) create(ctx context.Context, jobID, serverID string, req Create
 		case d.IsDir():
 			return tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: p + "/", Mode: int64(info.Mode().Perm()), ModTime: info.ModTime()})
 		case d.Type().IsRegular():
-			f, err := root.Open(p)
+			f, err := files.Open(p)
 			if err != nil {
 				s.Jobs.Logf(jobID, "skipped "+p+": "+err.Error())
 				return nil
@@ -244,8 +242,8 @@ func (s *Service) create(ctx context.Context, jobID, serverID string, req Create
 			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: p, Mode: int64(st.Mode().Perm()), Size: size, ModTime: st.ModTime()}); err != nil {
 				return err
 			}
-			n, err := io.CopyN(tw, f, size)
-			if err != nil && !errors.Is(err, io.EOF) {
+			n, err := io.CopyBuffer(tw, io.LimitReader(f, size), buf) // one buffer for all files
+			if err != nil {
 				return err
 			}
 			if n < size { // the file shrank while a running server rewrote it: keep the archive well-formed

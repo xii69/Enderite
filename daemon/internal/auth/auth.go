@@ -93,17 +93,22 @@ func BodyFrom(r *http.Request) *HashedBody {
 type nonceCache struct {
 	mu   sync.Mutex
 	seen map[string]time.Time
+	// swept is when expired nonces were last dropped: going through all of them on every request grows with the traffic.
+	swept time.Time
 }
 
 func (n *nonceCache) useOnce(nonce string, now time.Time) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	for k, exp := range n.seen {
-		if now.After(exp) {
-			delete(n.seen, k)
+	if now.Sub(n.swept) > 10*time.Second || now.Before(n.swept) {
+		n.swept = now
+		for k, exp := range n.seen {
+			if now.After(exp) {
+				delete(n.seen, k)
+			}
 		}
 	}
-	if _, dup := n.seen[nonce]; dup {
+	if exp, dup := n.seen[nonce]; dup && !now.After(exp) {
 		return false
 	}
 	n.seen[nonce] = now.Add(2 * MaxSkew)

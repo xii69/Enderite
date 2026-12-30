@@ -6,7 +6,10 @@ import (
 	"io/fs"
 	"path"
 	"sort"
+	"sync/atomic"
 	"time"
+
+	"github.com/xii69/enderite/daemon/internal/fswalk"
 )
 
 // UsageEntry is one item directly inside the folder that was measured.
@@ -77,20 +80,22 @@ func (m *Manager) DiskUsage(ctx context.Context, id, rel string) (*Usage, error)
 			seen++
 		case c.IsDir():
 			e.Type = "dir"
-			_ = fs.WalkDir(fsys, p, func(_ string, d fs.DirEntry, err error) error {
-				if ctx.Err() != nil || seen > usageMaxFiles {
-					u.Truncated = true
-					return fs.SkipAll
+			var size, files atomic.Int64
+			var cut atomic.Bool
+			fswalk.Files(fsys, p, func() bool {
+				if ctx.Err() != nil || seen+files.Load() > usageMaxFiles {
+					cut.Store(true)
 				}
-				if err == nil && d.Type().IsRegular() {
-					if info, e2 := d.Info(); e2 == nil {
-						e.Bytes += info.Size()
-						e.Files++
-						seen++
-					}
+				return cut.Load()
+			}, func(d fs.DirEntry) {
+				if info, err := d.Info(); err == nil {
+					size.Add(info.Size())
+					files.Add(1)
 				}
-				return nil
 			})
+			e.Bytes, e.Files = size.Load(), files.Load()
+			seen += e.Files
+			u.Truncated = u.Truncated || cut.Load()
 		default:
 			continue // links and special files take no space worth reporting
 		}

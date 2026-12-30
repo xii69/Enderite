@@ -11,9 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/xii69/enderite/daemon/internal/docker"
+	"github.com/xii69/enderite/daemon/internal/fswalk"
 	"github.com/xii69/enderite/daemon/internal/quota"
 )
 
@@ -38,7 +41,9 @@ type Manager struct {
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
 	disk  map[string]diskSample
-	peaks map[string]peakSample
+	// measuring: servers whose disk use is being measured in the background.
+	measuring map[string]bool
+	peaks     map[string]peakSample
 	// recs: console recorders that are following a container's output into the archive (see consolelog.go).
 	recs map[string]*recorders
 	// ready: per server, the run (container StartedAt) in which the "ready" line was seen (see ready.go).
@@ -64,7 +69,7 @@ type diskSample struct {
 }
 
 func NewManager(root, nodeID, user string, d *docker.Client) *Manager {
-	return &Manager{Root: root, NodeID: nodeID, User: user, Docker: d, locks: map[string]*sync.Mutex{}, disk: map[string]diskSample{}, peaks: map[string]peakSample{}, recs: map[string]*recorders{}, ready: map[string]readyMark{}, writes: map[string]*sync.Mutex{}, searches: make(chan struct{}, concurrentSearches)}
+	return &Manager{Root: root, NodeID: nodeID, User: user, Docker: d, locks: map[string]*sync.Mutex{}, disk: map[string]diskSample{}, measuring: map[string]bool{}, peaks: map[string]peakSample{}, recs: map[string]*recorders{}, ready: map[string]readyMark{}, writes: map[string]*sync.Mutex{}, searches: make(chan struct{}, concurrentSearches)}
 }
 
 // Lock serialises operations on one server (container changes, restores). The returned func releases it.
@@ -350,31 +355,56 @@ func (m *Manager) Delete(ctx context.Context, id string, purge bool) error {
 	return nil
 }
 
-// diskUsage walks the data directory; results are cached for 15 s unless fresh is set.
+// diskUsage is the size of the files in the data directory. A measurement is good for 15 s. An older one is still returned
+// at once (up to five minutes) while a new one is taken in the background, so a status call never waits for a big folder;
+// fresh measures now.
 func (m *Manager) diskUsage(id string, fresh bool) int64 {
-	m.mu.Lock()
-	if s, ok := m.disk[id]; ok && !fresh && time.Since(s.at) < 15*time.Second {
-		m.mu.Unlock()
-		return s.bytes
-	}
-	m.mu.Unlock()
-	var total int64
-	_ = filepath.WalkDir(m.Dir(id), func(_ string, d fs.DirEntry, err error) error {
-		if err == nil && d.Type().IsRegular() {
-			if info, e := d.Info(); e == nil {
-				total += info.Size()
+	if !fresh {
+		m.mu.Lock()
+		s, ok := m.disk[id]
+		age := time.Since(s.at)
+		if ok && age < diskStaleFor {
+			if age >= diskFreshFor && !m.measuring[id] {
+				m.measuring[id] = true
+				go func() {
+					m.measureDisk(id)
+					m.mu.Lock()
+					delete(m.measuring, id)
+					m.mu.Unlock()
+				}()
 			}
+			m.mu.Unlock()
+			return s.bytes
 		}
-		return nil
+		m.mu.Unlock()
+	}
+	return m.measureDisk(id)
+}
+
+const (
+	diskFreshFor = 15 * time.Second
+	diskStaleFor = 5 * time.Minute
+)
+
+func (m *Manager) measureDisk(id string) int64 {
+	at := time.Now()
+	var total atomic.Int64
+	fswalk.Files(os.DirFS(m.Dir(id)), ".", nil, func(d fs.DirEntry) {
+		if info, err := d.Info(); err == nil {
+			total.Add(info.Size())
+		}
 	})
 	m.mu.Lock()
-	m.disk[id] = diskSample{time.Now(), total}
+	if m.disk[id].at.Before(at) { // never replace a newer measurement with an older one
+		m.disk[id] = diskSample{at, total.Load()}
+	}
 	m.mu.Unlock()
-	return total
+	return total.Load()
 }
 
 // ChownTree gives dir to "uid:gid" when running as root; otherwise it is a no-op (the daemon already owns the files
-// because containers run as the daemon's own user in that case).
+// because containers run as the daemon's own user in that case). Entries that already belong to the user are only looked
+// at, not written: changing 40,000 files that need no change took most of the time of saving a server's settings.
 func ChownTree(dir, user string) {
 	if os.Geteuid() != 0 {
 		return
@@ -388,11 +418,25 @@ func ChownTree(dir, user string) {
 	if e1 != nil {
 		return
 	}
-	_ = filepath.WalkDir(dir, func(p string, _ fs.DirEntry, err error) error {
-		if err == nil {
-			_ = os.Lchown(p, uid, gid)
+	give := func(p string, info fs.FileInfo) {
+		if st, ok := info.Sys().(*syscall.Stat_t); ok && int(st.Uid) == uid && int(st.Gid) == gid {
+			return
 		}
-		return nil
+		_ = os.Lchown(p, uid, gid)
+	}
+	root, err := os.Lstat(dir)
+	if err != nil {
+		return
+	}
+	give(dir, root)
+	if !root.IsDir() {
+		return
+	}
+	fswalk.Entries(os.DirFS(dir), ".", nil, func(p string, d fs.DirEntry) bool {
+		if info, err := d.Info(); err == nil {
+			give(filepath.Join(dir, p), info)
+		}
+		return true
 	})
 }
 

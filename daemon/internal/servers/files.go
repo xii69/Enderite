@@ -180,12 +180,18 @@ func (m *Manager) ListFiles(id, rel string) ([]FileEntry, error) {
 	if len(names) > maxListEntries {
 		return nil, fmt.Errorf("directory has more than %d entries", maxListEntries)
 	}
+	// Opening the folder once and looking names up inside it saves resolving the whole path again for every entry.
+	sub, err := root.OpenRoot(rel)
+	if err != nil {
+		return nil, wrapFS(err)
+	}
+	defer sub.Close()
 	out := make([]FileEntry, 0, len(names))
 	for _, n := range names {
 		if rel == "." && quota.Reserved(m.Dir(id), n) {
 			continue // the mkfs lost+found of a hard-quota disk image: root-owned, not the user's
 		}
-		st, err := root.Lstat(path.Join(rel, n))
+		st, err := sub.Lstat(n)
 		if err != nil {
 			continue // vanished between readdir and stat
 		}
