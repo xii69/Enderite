@@ -390,7 +390,7 @@ export default function ServerPage() {
   const load = useCallback(() => api<ServerDto>('GET', `/servers/${id}`).then(setS).catch((e) => { if ((e as { status?: number }).status === 404) setMissing(true); else setError((e as Error).message); }), [id]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    const t = setInterval(() => void load(), s && isTransient(s.state) ? 1500 : 5000);
+    const t = setInterval(() => void load(), s && isTransient(s.state) ? 1000 : 5000);
     return () => clearInterval(t);
   }, [load, s]);
 

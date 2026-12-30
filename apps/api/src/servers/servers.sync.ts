@@ -1,4 +1,4 @@
-import { Prisma, Server } from '@prisma/client';
+import { Prisma, Server, PowerState } from '@prisma/client';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -23,6 +23,8 @@ interface DaemonJob { status: 'running' | 'succeeded' | 'failed'; progress: numb
 @Injectable()
 export class ServersSyncService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(ServersSyncService.name);
+  private quickTimer?: NodeJS.Timeout;
+  private quick: Promise<unknown> | null = null;
   private timer?: NodeJS.Timeout;
   private running = false;
 
@@ -54,13 +56,27 @@ export class ServersSyncService implements OnModuleInit, OnModuleDestroy {
     if (process.env.ENDERITE_DISABLE_POLLER === 'true') return;
     this.timer = setInterval(() => void this.tick(), 3000);
     this.timer.unref();
+    this.quickTimer = setInterval(() => void this.quickTick(), 700);
+    this.quickTimer.unref();
   }
-  onModuleDestroy() { if (this.timer) clearInterval(this.timer); }
+  onModuleDestroy() { if (this.timer) clearInterval(this.timer); if (this.quickTimer) clearInterval(this.quickTimer); }
+
+  /**
+   * Between the full rounds, asks only about servers that are starting or stopping, so the panel shows "Running" or
+   * "Offline" as soon as it is true. Never alongside a full round (both would act on the same answer), and a full
+   * round that is due waits for it rather than being skipped, so a slow node cannot crowd the full rounds out.
+   */
+  async quickTick() {
+    if (this.running || this.quick) return;
+    this.quick = this.pollServers(['STARTING', 'STOPPING']).catch((e) => this.log.error(`quick sync failed: ${(e as Error).stack ?? e}`));
+    try { await this.quick; } finally { this.quick = null; }
+  }
 
   async tick() {
     if (this.running) return;
     this.running = true;
     try {
+      await this.quick;
       await this.pollInstalls();
       await this.pollServers();
       await this.backups.poll();
@@ -111,9 +127,9 @@ export class ServersSyncService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
-  private async pollServers() {
+  private async pollServers(only?: PowerState[]) {
     const rows = await this.prisma.server.findMany({
-      where: { state: { not: 'INSTALLING' }, container: { isNot: null } },
+      where: { state: only ? { in: only } : { not: 'INSTALLING' }, container: { isNot: null } },
       include: { node: true },
     });
     const todo = rows.filter((s) => !this.servers.isBusy(s.id));

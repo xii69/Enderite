@@ -1,15 +1,6 @@
 import { DEFAULT_LANGUAGE, isLanguage, languageInfo } from '@enderite/shared';
-import { en, type MessageKey } from './en';
-import { es } from './es';
-import { fr } from './fr';
-import { de } from './de';
-import { pt } from './pt';
-import { ru } from './ru';
-import { tr as turkish } from './tr';
-import { fa } from './fa';
-import { ar } from './ar';
-import { zh } from './zh';
-import { areaCatalog } from './areas';
+import type { MessageKey } from './en';
+import en from './generated/en';
 
 export type { MessageKey };
 type PluralSuffix = 'zero' | 'one' | 'two' | 'few' | 'many' | 'other';
@@ -18,10 +9,18 @@ type PluralKey = MessageKey extends infer K ? (K extends `${infer B}_${PluralSuf
 export type Catalog = Partial<Record<MessageKey | PluralKey, string>>;
 export type Vars = Record<string, string | number | null | undefined>;
 
-export const CATALOGS: Record<string, Catalog> = {
-  en, es: { ...es, ...areaCatalog('es') }, fr: { ...fr, ...areaCatalog('fr') }, de: { ...de, ...areaCatalog('de') }, pt: { ...pt, ...areaCatalog('pt') },
-  ru: { ...ru, ...areaCatalog('ru') }, tr: { ...turkish, ...areaCatalog('tr') }, fa: { ...fa, ...areaCatalog('fa') }, ar: { ...ar, ...areaCatalog('ar') }, zh: { ...zh, ...areaCatalog('zh') },
+/** The texts loaded so far. English is always there; another language is fetched when it is first shown. */
+export const CATALOGS: Record<string, Catalog> = { en };
+const LOADERS: Record<string, () => Promise<{ default: Record<string, string> }>> = {
+  es: () => import('./generated/es'), fr: () => import('./generated/fr'), de: () => import('./generated/de'), pt: () => import('./generated/pt'),
+  ru: () => import('./generated/ru'), tr: () => import('./generated/tr'), fa: () => import('./generated/fa'), ar: () => import('./generated/ar'), zh: () => import('./generated/zh'),
 };
+export const hasCatalog = (code: string) => code in CATALOGS;
+/** Fetches a language's texts. Until it resolves (or if it cannot) the panel keeps showing the language it has. */
+export async function loadCatalog(code: string): Promise<void> {
+  const load = LOADERS[code];
+  if (load && !hasCatalog(code)) CATALOGS[code] = (await load()).default;
+}
 
 /** Fills in {name} placeholders. A placeholder with no value is left visible, so a missing value shows up instead of being hidden. */
 export function fill(text: string, vars?: Vars): string {

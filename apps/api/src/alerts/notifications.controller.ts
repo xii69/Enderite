@@ -30,8 +30,10 @@ export class NotificationsController {
   async list(@Req() req: AuthedRequest, @Query('limit') limit?: string, @Query('offset') offset?: string, @Query('unread') unread?: string, @Query('server') server?: string, @Query('event') event?: string) {
     const { notes, st, seenAt } = await this.visible(req);
     const filtered = notes.filter((n) => (!server || n.serverId === server) && (!event || n.event === event));
-    const groups = groupNotes(filtered).map((g) => ({ g, unread: g.ids.some((id) => { const n = filtered.find((x) => x.id === id)!; return isUnread(n, seenAt, st.get(id)); }) }));
-    const unreadTotal = groupNotes(notes).filter((g) => g.ids.some((id) => isUnread(notes.find((x) => x.id === id)!, seenAt, st.get(id)))).length;
+    const byId = new Map(notes.map((n) => [n.id, n])); // up to 2000 notes: looking each up by scanning the list took most of the request
+    const anyUnread = (ids: string[]) => ids.some((id) => isUnread(byId.get(id)!, seenAt, st.get(id)));
+    const groups = groupNotes(filtered).map((g) => ({ g, unread: anyUnread(g.ids) }));
+    const unreadTotal = groupNotes(notes).filter((g) => anyUnread(g.ids)).length;
     const shown = unread === '1' ? groups.filter((x) => x.unread) : groups;
     const take = Math.min(200, Math.max(1, Number(limit) || 30));
     const skip = Math.max(0, Number(offset) || 0);

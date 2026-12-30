@@ -24,6 +24,8 @@ const MAX_BUFFERED = 2 * 1024 * 1024;
 /** While a replay is being sent, wait for the browser once this much is queued (well below MAX_BUFFERED, which closes the connection). */
 const PACE_BUFFERED = 256 * 1024;
 const BATCH_LINES = 500;
+/** At most one batch this often while lines keep coming; a line after a quiet moment goes out at once. */
+const BATCH_MS = 40;
 
 /** How much of the log a console replays when it opens: lines of the current run and of the run before it (-1 = everything Docker still has). */
 export interface ConsoleHistory { current: number; previous: number }
@@ -243,9 +245,11 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
     // History can be hundreds of thousands of lines: it goes out in batches, and waits while the browser is still reading.
     const batch: string[] = [];
     let timer: ReturnType<typeof setTimeout> | null = null; // a followed stream never ends, so the last lines of a batch go out after a moment
+    let flushedAt = 0;
     const flush = async () => {
       if (timer) { clearTimeout(timer); timer = null; }
       if (!batch.length) return;
+      flushedAt = Date.now();
       while (ws.readyState === WebSocket.OPEN && ws.bufferedAmount > PACE_BUFFERED && !signal.aborted) await sleep(25, signal);
       send({ type: 'lines', lines: batch.splice(0) });
     };
@@ -256,7 +260,7 @@ export class ConsoleGateway implements OnApplicationBootstrap, OnModuleDestroy {
           if (signal.aborted) break;
           try {
             const o = JSON.parse(raw) as { line?: string; end?: boolean };
-            if (typeof o.line === 'string') { if (batched) { batch.push(o.line); if (batch.length >= BATCH_LINES) await flush(); else if (!timer) timer = setTimeout(() => { timer = null; void flush(); }, 40); } else send({ type: 'line', line: o.line }); }
+            if (typeof o.line === 'string') { if (batched) { batch.push(o.line); if (batch.length >= BATCH_LINES) await flush(); else if (!timer) timer = setTimeout(() => { timer = null; void flush(); }, Math.max(0, flushedAt + BATCH_MS - Date.now())); } else send({ type: 'line', line: o.line }); }
             if (o.end) break;
           } catch { /* ignore a malformed frame */ }
         }

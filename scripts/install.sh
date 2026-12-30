@@ -1199,6 +1199,13 @@ nginx_locations() {
         proxy_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
+        # lists and logs are text that shrinks to a tenth: compress them on the way out (downloads stay as they are)
+        gzip on;
+        gzip_proxied any;
+        gzip_vary on;
+        gzip_comp_level 5;
+        gzip_min_length 1024;
+        gzip_types application/json text/plain text/csv;
     }
 
     location / {
@@ -1210,6 +1217,10 @@ nginx_locations() {
         proxy_set_header X-Forwarded-Proto \$scheme;
     }
 EOF
+}
+nginx_has_http2_directive() {
+  local v; v="$(nginx -v 2>&1 | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')"
+  [[ -n "$v" && "$(printf '1.25.1\n%s\n' "$v" | sort -V | head -n1)" == 1.25.1 ]]
 }
 # IPv6 listeners only where the kernel has IPv6; nginx refuses to start otherwise.
 v6() { if [[ -s /proc/net/if_inet6 ]]; then printf '    listen [::]:%s%s;\n' "$1" "${2:+ $2}"; fi; }
@@ -1232,6 +1243,8 @@ nginx_conf() { # mode: http | tls ; cert ; key ; server_name ; hsts
     printf '    ssl_certificate %s;\n    ssl_certificate_key %s;\n' "$cert" "$key"
     echo '    ssl_protocols TLSv1.2 TLSv1.3;'
     echo '    ssl_session_cache shared:enderite:10m;'
+    # HTTP/2 loads a page's many files over one connection (the directive exists from nginx 1.25.1 on)
+    if nginx_has_http2_directive; then echo '    http2 on;'; fi
     [[ "$hsts" == 1 ]] && echo '    add_header Strict-Transport-Security "max-age=31536000" always;'
     nginx_locations
     echo '}'

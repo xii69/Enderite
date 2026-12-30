@@ -5,7 +5,7 @@ import Editor, { loader } from '@monaco-editor/react';
 import { useT } from '@/components/appearance-provider';
 
 // Served from our own origin (scripts/copy-monaco.mjs); never from a CDN.
-loader.config({ paths: { vs: '/monaco/vs' } });
+loader.config({ paths: { vs: `/monaco/${process.env.NEXT_PUBLIC_MONACO_VERSION}/vs` } });
 
 export interface CodeEditorProps { value: string; language: string; onChange: (v: string) => void; onSave: () => void; readOnly?: boolean; label: string; issues?: Issue[] }
 

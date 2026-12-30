@@ -226,7 +226,12 @@ export class ServersService {
   /** CPU and memory of the last half hour for the servers on the list, from the samples the panel already stores. */
   async trends(visible: string[] | null, now = Date.now()): Promise<Record<string, ServerTrend>> {
     const since = new Date(now - TREND_MINUTES * 60_000);
-    const rows = await this.prisma.serverMetricSample.findMany({ where: { at: { gte: since }, ...(visible ? { serverId: { in: visible } } : {}) }, orderBy: { at: 'asc' }, take: 50_000 });
+    // naming the servers lets the (serverId, at) index answer this; by time alone the database reads every stored sample
+    const serverId = { in: visible ?? (await this.prisma.server.findMany({ select: { id: true } })).map((s) => s.id) };
+    const rows = await this.prisma.serverMetricSample.findMany({
+      where: { serverId, at: { gte: since } }, orderBy: { at: 'asc' }, take: 50_000,
+      select: { serverId: true, at: true, cpuPercent: true, memoryBytes: true, memoryLimitBytes: true },
+    });
     return buildTrends(rows.map((r) => ({ serverId: r.serverId, at: r.at.getTime(), cpuPercent: r.cpuPercent, memoryBytes: Number(r.memoryBytes), memoryLimitBytes: Number(r.memoryLimitBytes) })), now);
   }
 

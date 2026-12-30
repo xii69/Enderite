@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { Env, ENV } from '../config/env';
 import { LATEST_DAEMON_PROTOCOL } from '../nodes/daemon.client';
 import { backupSection, certSection, CertFact, daemonSection, diskSection, DiskFact, FailedBackup, FailedTask, Section, worst } from './panel-health';
+import { latestNodeSamples } from '../nodes/nodes.service';
 
 /** The certificate a server presents, read without trusting it (we only want its dates). */
 export function readCertificate(host: string, port: number, timeoutMs = 5000): Promise<{ notAfter: Date | null; error: string | null }> {
@@ -28,7 +29,7 @@ export class PanelHealthService {
   private async disks(): Promise<DiskFact[]> {
     const out: DiskFact[] = [];
     const nodes = await this.prisma.node.findMany({ select: { id: true, name: true } });
-    const last = await this.prisma.nodeMetricSample.findMany({ where: { nodeId: { in: nodes.map((n) => n.id) } }, orderBy: { at: 'desc' }, distinct: ['nodeId'] });
+    const last = await latestNodeSamples(this.prisma, nodes.map((n) => n.id));
     for (const n of nodes) {
       const s = last.find((x) => x.nodeId === n.id);
       if (s) out.push({ label: n.name, usedBytes: Number(s.diskUsedBytes), totalBytes: Number(s.diskTotalBytes), ageMin: (Date.now() - s.at.getTime()) / 60_000, href: '/nodes' });

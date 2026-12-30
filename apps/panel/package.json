@@ -7,8 +7,9 @@
     "build": "next build",
     "start": "next start -p 3000",
     "typecheck": "tsc --noEmit",
-    "predev": "node scripts/copy-monaco.mjs",
-    "prebuild": "node scripts/copy-monaco.mjs"
+    "predev": "node scripts/copy-monaco.mjs && node scripts/build-i18n.mjs",
+    "prebuild": "node scripts/copy-monaco.mjs && node scripts/build-i18n.mjs",
+    "pretypecheck": "node scripts/build-i18n.mjs"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

@@ -95,7 +95,7 @@ export default function ServersPage() {
     await saveViews(next);
   }
   useEffect(() => {
-    const t = setInterval(() => void load(), items?.some((s) => isTransient(s.state)) ? 2000 : 6000);
+    const t = setInterval(() => void load(), items?.some((s) => isTransient(s.state)) ? 1000 : 6000);
     return () => clearInterval(t);
   }, [load, items]);
 

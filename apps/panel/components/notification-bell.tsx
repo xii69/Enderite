@@ -4,7 +4,8 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { Bell } from 'lucide-react';
 import { api } from '@/lib/api';
-import { badge, type Note, type NoteList } from '@/lib/notifications';
+import { badge, type Note } from '@/lib/notifications';
+import { refreshNotifications, useNotificationFeed } from '@/lib/notification-feed';
 import { placePopover, type Placement } from '@/lib/popover';
 import { cn } from '@/lib/utils';
 import { NoteRow } from './notification-row';
@@ -13,21 +14,13 @@ import { useT } from '@/components/appearance-provider';
 /** The latest events (crashes, failed backups, offline nodes, …). Read and delete are saved for the administrator, so PC and phone agree. */
 export function NotificationBell({ className }: { className?: string }) {
   const { t: tx } = useT();
-  const [list, setList] = useState<NoteList | null>(null);
+  const { list, error: loadError } = useNotificationFeed();
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState('');
+  const [actError, setError] = useState('');
+  const error = actError || loadError;
   const [place, setPlace] = useState<Placement | null>(null);
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
-
-  const load = useCallback(() => api<NoteList>('GET', '/notifications?limit=15').then((r) => { setList(r); setError(''); }, (e: Error) => setError(e.message)), []);
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30_000);
-    const onChange = () => void load(); // the Notifications page changes the same state
-    window.addEventListener('enderite:notifications', onChange);
-    return () => { clearInterval(t); window.removeEventListener('enderite:notifications', onChange); };
-  }, [load]);
 
   const reposition = useCallback(() => {
     if (!btn.current) return;
@@ -50,13 +43,13 @@ export function NotificationBell({ className }: { className?: string }) {
   }, [open]);
 
   const unread = list?.unread ?? 0;
-  const act = (path: string, body: { ids?: string[]; all?: boolean }) => api('POST', path, body).then(() => { window.dispatchEvent(new Event('enderite:notifications')); return load(); }, (e: Error) => setError(e.message));
+  const act = (path: string, body: { ids?: string[]; all?: boolean }) => api('POST', path, body).then(() => { setError(''); window.dispatchEvent(new Event('enderite:notifications')); }, (e: Error) => setError(e.message));
   const read = (n: Note) => act('/notifications/read', { ids: n.ids });
   const del = (n: Note) => act('/notifications/delete', { ids: n.ids });
 
   return (
     <div className={cn('relative', className)}>
-      <button ref={btn} data-testid="bell" type="button" onClick={() => { if (!open) void load(); setOpen(!open); }} aria-expanded={open} aria-haspopup="dialog" aria-label={unread ? tx('notif-ui.notificationsNew', { unread }) : tx('notif-ui.notifications')} className="relative rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg">
+      <button ref={btn} data-testid="bell" type="button" onClick={() => { if (!open) { setError(''); void refreshNotifications(); } setOpen(!open); }} aria-expanded={open} aria-haspopup="dialog" aria-label={unread ? tx('notif-ui.notificationsNew', { unread }) : tx('notif-ui.notifications')} className="relative rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-fg">
         <Bell size={15} aria-hidden />
         {unread > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-danger px-1 text-[10px] font-medium text-white" data-testid="bell-count">{badge(unread)}</span>}
       </button>

@@ -10,3 +10,4 @@ daemon/bin
 
 # Local Redis snapshots
 dump.rdb
+apps/panel/lib/i18n/generated

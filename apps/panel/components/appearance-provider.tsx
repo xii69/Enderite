@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { languageInfo, type CategoryIcons } from '@enderite/shared';
 import { api } from '@/lib/api';
 import { applyTheme, chooseLanguage, chooseTheme, LANG_KEY, THEME_KEY } from '@/lib/display';
-import { setActiveLocale, translate, translatePlural, type MessageKey, type Vars } from '@/lib/i18n';
+import { hasCatalog, loadCatalog, setActiveLocale, translate, translatePlural, type MessageKey, type Vars } from '@/lib/i18n';
 
 export interface SiteAppearance { defaultLanguage: string; defaultTheme: string }
 export interface AccountAppearance { language: string | null; theme: string | null; defaultTab: string | null; categoryIcons: CategoryIcons }
@@ -31,6 +31,8 @@ export const useT = () => { const { t, tn, locale, dir } = useContext(Appearance
 
 const stored = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const remember = (k: string, v: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* storage blocked: the choice still applies to this page */ } };
+// ask for the texts of this browser's language as soon as the page's code runs, not after the first render
+if (typeof window !== 'undefined') void loadCatalog(stored(LANG_KEY) ?? 'en').catch(() => undefined);
 
 /**
  * Holds the language and theme in force. It starts from what this browser used last (the page head script has
@@ -47,7 +49,15 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
   }, []);
 
   // until the account is known (and on the sign-in page) the browser's last values stand in for the account's, so a reload does not flash the default
-  const locale = chooseLanguage(account?.language, account ? site.defaultLanguage : last.lang ?? site.defaultLanguage);
+  const wanted = chooseLanguage(account?.language, account ? site.defaultLanguage : last.lang ?? site.defaultLanguage);
+  // a language's texts are fetched when first needed; until they arrive the page stays in the one it was showing
+  const [fetched, setFetched] = useState('en');
+  const locale = hasCatalog(wanted) ? wanted : fetched;
+  useEffect(() => {
+    let stale = false;
+    loadCatalog(wanted).then(() => { if (!stale) setFetched(wanted); }, () => undefined);
+    return () => { stale = true; };
+  }, [wanted]);
   const theme = chooseTheme(account?.theme, account ? site.defaultTheme : last.theme ?? site.defaultTheme);
   const dir = languageInfo(locale).dir;
   const resolved = account !== null;
@@ -58,8 +68,8 @@ export function AppearanceProvider({ children }: { children: React.ReactNode }) 
     setActiveLocale(locale);
     const e = document.documentElement; e.lang = locale; e.dir = dir;
     // only once the account is known: before that `locale` is a stand-in and would overwrite what the browser remembers
-    if (resolved) remember(LANG_KEY, locale);
-  }, [locale, dir, resolved]);
+    if (resolved) remember(LANG_KEY, wanted);
+  }, [locale, dir, resolved, wanted]);
 
   useEffect(() => {
     const mq = window.matchMedia('(prefers-color-scheme: light)');

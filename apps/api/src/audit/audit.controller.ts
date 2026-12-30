@@ -43,9 +43,10 @@ export class AuditController {
   async facets(@Req() req: AuthedRequest) {
     const scope = await this.scope(req);
     const [actions, admins, targetTypes] = await Promise.all([
-      this.prisma.auditLog.findMany({ where: scope, distinct: ['action'], select: { action: true }, orderBy: { action: 'asc' }, take: 500 }),
+      // groupBy runs in the database; Prisma's `distinct` would load the whole log to pick the values out of it
+      this.prisma.auditLog.groupBy({ by: ['action'], where: scope, orderBy: { action: 'asc' }, take: 500 }),
       this.prisma.admin.findMany({ ...(Object.keys(scope).length ? { where: { auditLogs: { some: scope } } } : {}), select: { username: true }, orderBy: { username: 'asc' }, take: 500 }),
-      this.prisma.auditLog.findMany({ distinct: ['targetType'], where: { AND: [scope, { targetType: { not: null } }] }, select: { targetType: true }, orderBy: { targetType: 'asc' }, take: 100 }),
+      this.prisma.auditLog.groupBy({ by: ['targetType'], where: { AND: [scope, { targetType: { not: null } }] }, orderBy: { targetType: 'asc' }, take: 100 }),
     ]);
     return { actions: actions.map((a) => a.action), admins: admins.map((a) => a.username), targetTypes: targetTypes.map((t) => t.targetType as string) };
   }

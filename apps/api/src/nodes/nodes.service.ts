@@ -16,6 +16,15 @@ const METRIC_RETENTION_DAYS = 7;
 
 interface DaemonSystem extends NodeSystemInfo { cpuPercent: number; netRxBytes: number; netTxBytes: number }
 
+/**
+ * The newest sample of each node, one indexed lookup per node. (Prisma's `distinct` would read every stored sample of these
+ * nodes, 30 days of them, and throw all but one away.)
+ */
+export async function latestNodeSamples(prisma: PrismaService, nodeIds: string[]) {
+  const rows = await Promise.all(nodeIds.map((nodeId) => prisma.nodeMetricSample.findFirst({ where: { nodeId }, orderBy: { at: 'desc' } })));
+  return rows.filter((r): r is NonNullable<typeof r> => r !== null);
+}
+
 @Injectable()
 export class NodesService implements OnModuleInit, OnModuleDestroy {
   private readonly log = new Logger(NodesService.name);
@@ -59,7 +68,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   async placementCandidates(): Promise<PlacementCandidate[]> {
     const nodes = await this.prisma.node.findMany();
     const agg = await this.prisma.server.groupBy({ by: ['nodeId'], _sum: { memoryMb: true, diskMb: true }, _count: { _all: true } });
-    const last = await this.prisma.nodeMetricSample.findMany({ where: { nodeId: { in: nodes.map((n) => n.id) } }, orderBy: { at: 'desc' }, distinct: ['nodeId'] });
+    const last = await latestNodeSamples(this.prisma, nodes.map((n) => n.id));
     return nodes.map((n) => {
       const a = agg.find((x) => x.nodeId === n.id), m = last.find((x) => x.nodeId === n.id);
       return { id: n.id, name: n.name, status: n.status, cordoned: n.cordoned, maxServers: n.maxServers, memoryLimitMb: n.memoryLimitMb, diskLimitMb: n.diskLimitMb, allocatedMemoryMb: a?._sum.memoryMb ?? 0, allocatedDiskMb: a?._sum.diskMb ?? 0, serverCount: a?._count._all ?? 0, memTotalMb: m ? Math.floor(Number(m.memTotalBytes) / 1048576) : null };
@@ -96,7 +105,7 @@ export class NodesService implements OnModuleInit, OnModuleDestroy {
   async withUsage(nodes: Node[]) {
     const ids = nodes.map((n) => n.id);
     const agg = await this.prisma.server.groupBy({ by: ['nodeId'], where: { nodeId: { in: ids } }, _sum: { memoryMb: true } });
-    const last = await this.prisma.nodeMetricSample.findMany({ where: { nodeId: { in: ids } }, orderBy: { at: 'desc' }, distinct: ['nodeId'] });
+    const last = await latestNodeSamples(this.prisma, ids);
     return nodes.map((n) => {
       const allocatedMemoryMb = agg.find((a) => a.nodeId === n.id)?._sum.memoryMb ?? 0;
       const m = last.find((x) => x.nodeId === n.id);
